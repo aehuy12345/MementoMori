@@ -37,4 +37,22 @@ namespace Shared.Net
         public string AccountId;
         public long CreatedAtUnix;
     }
+
+    [Serializable]
+    public class PlayerItemDto
+    {
+        public int ItemType;
+        public long ItemId;
+        public long Count;
+    }
+
+    [Serializable]
+    public class PlayerResponse
+    {
+        public int Rank;
+        public long Exp;
+        public int PartyLevel;
+        public long MaxQuestId;
+        public PlayerItemDto[] Items;
+    }
 }
