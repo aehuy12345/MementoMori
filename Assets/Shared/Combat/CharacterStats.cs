@@ -55,6 +55,10 @@ namespace Shared.Combat
                 CritDmgBoost = initial.CriticalDamageEnhance,
                 PCritDmgCut = initial.PhysicalCriticalDamageRelax,
                 MCritDmgCut = initial.MagicCriticalDamageRelax,
+                // Hệ số mag / 2 là suy luận theo các chỉ số phụ khác, chưa đối chiếu với chỉ số thực.
+                DebuffAcc = mag / 2 + initial.DebuffHit,
+                DebuffRes = initial.DebuffResist,
+                Str = str,
             };
         }
     }

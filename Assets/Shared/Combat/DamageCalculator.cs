@@ -18,7 +18,7 @@ namespace Shared.Combat
 
     /// <summary>
     /// Sát thương của một đòn theo TinhSatThuong.md mục 3–5. Chỉ dùng số nguyên, mỗi bước làm tròn xuống.
-    /// Chưa có bước 6 (Damage Dealing/Taken, Cut, Shield...).
+    /// Shield của bước 6 nằm ở Battle. Phần còn lại của bước 6 (Damage Dealing/Taken, Cut...) chưa có.
     /// </summary>
     public static class DamageCalculator
     {
@@ -55,6 +55,13 @@ namespace Shared.Combat
             return Clamp(chance);
         }
 
+        /// <summary>Tỉ lệ gắn debuff, TinhSatThuong.md mục 4. Rate là tỉ lệ ghi trên skill.</summary>
+        public static int DebuffChance(CombatStats attacker, CombatStats defender, int rate, CombatBalance b)
+        {
+            long difference = MulDiv(b.KDebuffMax, attacker.DebuffAcc - defender.DebuffRes, attacker.DebuffAcc + defender.DebuffRes);
+            return Clamp(MulDiv(rate, Full + difference, Full));
+        }
+
         /// <summary>Bước 1–5: sát thương trước khi dao động.</summary>
         public static long BeforeVariance(CombatStats attacker, CombatStats defender, int multiplier, DamageType type, bool crit, bool advantage, CombatBalance b)
         {
@@ -78,12 +85,12 @@ namespace Shared.Combat
             return advantage ? MulDiv(damage, b.KElemDmg, Full) : damage;
         }
 
-        /// <summary>Thứ tự rút RNG cố định: trúng → crit → dao động. Trượt thì dừng, Direct không rút crit.</summary>
-        public static HitResult Roll(CombatStats attacker, CombatStats defender, Element attackerElement, Element defenderElement, int multiplier, DamageType type, CombatBalance b, SeededRng rng)
+        /// <summary>Thứ tự rút RNG cố định: trúng → crit → dao động. Trượt thì dừng, Direct không rút crit, chắc trúng không rút trúng.</summary>
+        public static HitResult Roll(CombatStats attacker, CombatStats defender, Element attackerElement, Element defenderElement, int multiplier, DamageType type, CombatBalance b, SeededRng rng, bool guaranteedHit = false)
         {
             bool advantage = HasAdvantage(attackerElement, defenderElement);
 
-            if (rng.NextInt(Full) >= HitChance(attacker, defender, advantage, b))
+            if (!guaranteedHit && rng.NextInt(Full) >= HitChance(attacker, defender, advantage, b))
                 return new HitResult(false, false, 0);
 
             bool crit = type != DamageType.Direct && rng.NextInt(Full) < CritChance(attacker, defender, advantage, b);

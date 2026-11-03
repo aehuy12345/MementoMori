@@ -48,14 +48,39 @@ namespace Shared.Combat
         }
     }
 
+    /// <summary>Hiệu ứng đang gắn trên một unit.</summary>
+    public sealed class ActiveEffect
+    {
+        public readonly EffectDef Def;
+        public int TurnsLeft;
+
+        // Lượng cố định lúc gắn: máu mỗi lần Bleed, lượng Shield còn lại, phần chỉ số cộng thêm (âm nếu giảm).
+        public long Amount;
+
+        // Hiệu ứng gắn trong chính pha của người mang chỉ bắt đầu đếm từ pha sau (KyNangChienDau.md mục 2.1).
+        public bool SkipNextCountdown;
+
+        public ActiveEffect(EffectDef def, int turnsLeft, long amount, bool skipNextCountdown)
+        {
+            Def = def;
+            TurnsLeft = turnsLeft;
+            Amount = amount;
+            SkipNextCountdown = skipNextCountdown;
+        }
+    }
+
     public sealed class BattleUnit
     {
         public readonly int Index;
         public readonly Side Side;
         public readonly UnitDef Def;
+        public readonly List<ActiveEffect> Effects = new List<ActiveEffect>();
         public long Hp;
         public int Skill1Cooldown;
         public int Skill2Cooldown;
+
+        /// <summary>Chỉ số trong trận: chỉ số gốc cộng buff/debuff đang có.</summary>
+        public CombatStats Stats;
 
         public BattleUnit(int index, Side side, UnitDef def)
         {
@@ -63,9 +88,11 @@ namespace Shared.Combat
             Side = side;
             Def = def;
             Hp = def.Stats.Hp;
+            Stats = def.Stats.Clone();
         }
 
         public bool IsAlive => Hp > 0;
+        public long MaxHp => Def.Stats.Hp;
     }
 
     /// <summary>
@@ -74,6 +101,8 @@ namespace Shared.Combat
     /// </summary>
     public sealed class Battle
     {
+        const int Full = 10000;
+
         readonly CombatBalance _balance;
         readonly SeededRng _rng;
         readonly List<BattleUnit> _units = new List<BattleUnit>();
@@ -133,7 +162,7 @@ namespace Shared.Combat
                     return CommandError.OnCooldown;
                 if (_energy[(int)actor.Side] < EnergyCost(command.Action, skill))
                     return CommandError.NotEnoughEnergy;
-                if (skill.Target == TargetKind.AllEnemies)
+                if (skill.Target != TargetKind.SingleEnemy)
                     return CommandError.None;
             }
 
@@ -163,16 +192,24 @@ namespace Shared.Combat
             // Giảm ngay trong lượt vừa dùng: CD 2 nghĩa là dùng được mỗi 2 lượt hành động.
             actor.Skill1Cooldown = Math.Max(0, actor.Skill1Cooldown - 1);
             actor.Skill2Cooldown = Math.Max(0, actor.Skill2Cooldown - 1);
+            CountDownEffects(actor);
 
-            // Hai phe cùng chết hết thì phe tấn công thua (G2). Bên khởi xướng trận luôn được truyền vào làm Side.Player.
+            if (!CheckBattleEnd())
+                NextActor();
+
+            return CommandError.None;
+        }
+
+        // Hai phe cùng chết hết thì phe tấn công thua (G2). Bên khởi xướng trận luôn được truyền vào làm Side.Player.
+        bool CheckBattleEnd()
+        {
             if (!HasLivingUnit(Side.Player))
                 End(BattleResult.PlayerLose);
             else if (!HasLivingUnit(Side.Enemy))
                 End(BattleResult.PlayerWin);
             else
-                NextActor();
-
-            return CommandError.None;
+                return false;
+            return true;
         }
 
         void AddTeam(IReadOnlyList<UnitDef> team, Side side)
@@ -193,32 +230,369 @@ namespace Shared.Combat
             else
                 actor.Skill2Cooldown = skill.Cooldown;
 
+            var targets = new List<BattleUnit>();
             if (skill.Target == TargetKind.SingleEnemy)
             {
-                Strike(actor, _units[command.Target], skill.Multiplier, skill.DamageType);
-                return;
+                targets.Add(_units[command.Target]);
+            }
+            else if (skill.Target == TargetKind.AllEnemies)
+            {
+                foreach (var unit in _units)
+                {
+                    if (unit.Side != actor.Side && unit.IsAlive)
+                        targets.Add(unit);
+                }
             }
 
-            foreach (var unit in _units)
+            ApplyEffects(actor, skill, true, targets, 0);
+
+            var struck = new List<BattleUnit>();
+            long totalDamage = 0;
+            foreach (var target in targets)
             {
-                if (unit.Side != actor.Side && unit.IsAlive)
-                    Strike(actor, unit, skill.Multiplier, skill.DamageType);
+                int multiplier = skill.Multiplier;
+                if (skill.DebuffedTargetDamageRate > 0 && HasEffect(target, true))
+                    multiplier = (int)Percent(multiplier, skill.DebuffedTargetDamageRate);
+                bool guaranteed = target.Hp * Full <= target.MaxHp * skill.GuaranteedHitHpRate;
+
+                var hit = Strike(actor, target, multiplier, skill.DamageType, guaranteed);
+                if (hit.Hit)
+                {
+                    struck.Add(target);
+                    totalDamage += hit.Damage;
+                }
             }
+
+            ApplyEffects(actor, skill, false, struck, totalDamage);
         }
 
-        void Strike(BattleUnit actor, BattleUnit target, int multiplier, DamageType type)
+        HitResult Strike(BattleUnit actor, BattleUnit target, int multiplier, DamageType type, bool guaranteedHit = false)
         {
-            var hit = DamageCalculator.Roll(actor.Def.Stats, target.Def.Stats, actor.Def.Element, target.Def.Element, multiplier, type, _balance, _rng);
+            var hit = DamageCalculator.Roll(actor.Stats, target.Stats, actor.Def.Element, target.Def.Element, multiplier, type, _balance, _rng, guaranteedHit);
             if (!hit.Hit)
             {
                 _events.Add(new BattleEvent(BattleEventType.Missed, actor.Side, actor.Index, target.Index));
-                return;
+                return hit;
             }
 
-            target.Hp = Math.Max(0, target.Hp - hit.Damage);
-            _events.Add(new BattleEvent(BattleEventType.Damaged, actor.Side, actor.Index, target.Index, hit.Damage, hit.Crit, target.Hp));
-            if (!target.IsAlive)
-                _events.Add(new BattleEvent(BattleEventType.Died, target.Side, target: target.Index));
+            long lost = AbsorbWithShield(target, hit.Damage);
+            target.Hp = Math.Max(0, target.Hp - lost);
+            _events.Add(new BattleEvent(BattleEventType.Damaged, actor.Side, actor.Index, target.Index, lost, hit.Crit, target.Hp));
+            HandleDeath(target);
+            return hit;
+        }
+
+        /// <summary>Shield hấp thụ theo thứ tự gắn. Trả về phần sát thương còn lại.</summary>
+        long AbsorbWithShield(BattleUnit target, long damage)
+        {
+            long remaining = damage;
+            for (int i = 0; i < target.Effects.Count && remaining > 0;)
+            {
+                var effect = target.Effects[i];
+                if (effect.Def.Kind != EffectKind.Shield)
+                {
+                    i++;
+                    continue;
+                }
+
+                long absorbed = Math.Min(effect.Amount, remaining);
+                effect.Amount -= absorbed;
+                remaining -= absorbed;
+                _events.Add(new BattleEvent(BattleEventType.ShieldAbsorbed, target.Side, target: target.Index, value: absorbed));
+                if (effect.Amount > 0)
+                    i++;
+                else
+                    RemoveEffect(target, i);
+            }
+            return remaining;
+        }
+
+        // Nhân vật chết thì mất toàn bộ buff/debuff, hồi chiêu giữ nguyên (KyNangChienDau.md mục 2.6).
+        void HandleDeath(BattleUnit unit)
+        {
+            if (unit.IsAlive)
+                return;
+            unit.Effects.Clear();
+            RefreshStats(unit);
+            _events.Add(new BattleEvent(BattleEventType.Died, unit.Side, target: unit.Index));
+        }
+
+        void ApplyEffects(BattleUnit actor, SkillDef skill, bool beforeAttack, List<BattleUnit> skillTargets, long totalDamage)
+        {
+            var lastRoll = new bool[_units.Count];
+            var targets = skillTargets;
+            foreach (var effect in skill.Effects)
+            {
+                if (effect.BeforeAttack != beforeAttack)
+                    continue;
+
+                if (effect.Target != EffectTarget.PreviousEffect)
+                    targets = ResolveTargets(actor, effect, skillTargets);
+
+                // Chốt ATK trước vòng lặp: buff cả đội không được tính theo ATK vừa buff cho chính người dùng.
+                long casterAtk = actor.Stats.Atk;
+                foreach (var target in targets)
+                {
+                    if (!target.IsAlive || !MeetsCondition(actor, target, effect.Condition))
+                        continue;
+                    // Không có buff để xua thì không gieo, để không tốn lần rút RNG.
+                    if (effect.Kind == EffectKind.DispelBuff && !HasEffect(target, false))
+                        continue;
+
+                    if (effect.IsDebuff || effect.Kind == EffectKind.DispelBuff)
+                    {
+                        bool success = effect.SharePreviousRoll
+                            ? lastRoll[target.Index]
+                            : _rng.NextInt(Full) < DamageCalculator.DebuffChance(actor.Stats, target.Stats, effect.Chance, _balance);
+                        lastRoll[target.Index] = success;
+                        if (!success)
+                        {
+                            _events.Add(new BattleEvent(BattleEventType.EffectResisted, actor.Side, actor.Index, target.Index, effect: effect));
+                            continue;
+                        }
+                    }
+
+                    ApplyEffect(actor, target, effect, casterAtk, totalDamage);
+                }
+            }
+        }
+
+        List<BattleUnit> ResolveTargets(BattleUnit actor, EffectDef effect, List<BattleUnit> skillTargets)
+        {
+            if (effect.Target == EffectTarget.SkillTargets)
+                return skillTargets;
+            if (effect.Target == EffectTarget.Self)
+                return new List<BattleUnit> { actor };
+
+            var allies = new List<BattleUnit>();
+            foreach (var unit in _units)
+            {
+                if (unit.Side == actor.Side && unit.IsAlive)
+                    allies.Add(unit);
+            }
+
+            // Hòa nhau thì chọn ô đứng trước (KyNangChienDau.md mục 2.2).
+            switch (effect.Target)
+            {
+                case EffectTarget.LowestHpAlly:
+                {
+                    var best = allies[0];
+                    foreach (var ally in allies)
+                    {
+                        if (ally.Hp < best.Hp)
+                            best = ally;
+                    }
+                    return new List<BattleUnit> { best };
+                }
+                case EffectTarget.HighestAtkAlly:
+                {
+                    var best = allies[0];
+                    foreach (var ally in allies)
+                    {
+                        if (ally.Stats.Atk > best.Stats.Atk)
+                            best = ally;
+                    }
+                    return new List<BattleUnit> { best };
+                }
+                case EffectTarget.RandomAllies:
+                {
+                    int count = Math.Min(effect.Count, allies.Count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        int pick = _rng.NextInt(i, allies.Count);
+                        var swap = allies[i];
+                        allies[i] = allies[pick];
+                        allies[pick] = swap;
+                    }
+                    allies.RemoveRange(count, allies.Count - count);
+                    return allies;
+                }
+                default:
+                    return allies;
+            }
+        }
+
+        static bool MeetsCondition(BattleUnit actor, BattleUnit target, EffectCondition condition)
+        {
+            switch (condition)
+            {
+                case EffectCondition.TargetAtkHigher: return target.Stats.Atk > actor.Stats.Atk;
+                case EffectCondition.TargetStrLower: return target.Stats.Str < actor.Stats.Str;
+                default: return true;
+            }
+        }
+
+        void ApplyEffect(BattleUnit actor, BattleUnit target, EffectDef effect, long casterAtk, long totalDamage)
+        {
+            switch (effect.Kind)
+            {
+                case EffectKind.Heal:
+                {
+                    long healed = Math.Min(target.MaxHp - target.Hp, Percent(casterAtk, effect.Value));
+                    target.Hp += healed;
+                    _events.Add(new BattleEvent(BattleEventType.Healed, actor.Side, actor.Index, target.Index, healed, targetHp: target.Hp));
+                    break;
+                }
+                case EffectKind.SelfDamage:
+                {
+                    long lost = Percent(target.Hp, effect.Value);
+                    target.Hp -= lost;
+                    _events.Add(new BattleEvent(BattleEventType.SelfDamaged, actor.Side, actor.Index, target.Index, lost, targetHp: target.Hp));
+                    HandleDeath(target);
+                    break;
+                }
+                case EffectKind.DispelDebuff:
+                    DispelOne(target, true);
+                    break;
+                case EffectKind.DispelBuff:
+                    DispelOne(target, false);
+                    break;
+                case EffectKind.Shield:
+                    if (totalDamage > 0)
+                        AddEffect(actor, target, effect, Percent(totalDamage, effect.Value));
+                    break;
+                case EffectKind.Stat:
+                    AddEffect(actor, target, effect, StatAmount(casterAtk, target, effect));
+                    break;
+                case EffectKind.Bleed:
+                    AddEffect(actor, target, effect, Percent(casterAtk, effect.Value));
+                    break;
+                default:
+                    AddEffect(actor, target, effect, 0);
+                    break;
+            }
+        }
+
+        static long StatAmount(long casterAtk, BattleUnit target, EffectDef effect)
+        {
+            long baseStat = GetStat(target.Def.Stats, effect.Stat);
+            switch (effect.Scale)
+            {
+                case StatScale.CasterAtk: return Percent(casterAtk, effect.Value);
+                case StatScale.TargetBaseByHp: return checked(Percent(baseStat, effect.Value) * target.Hp) / target.MaxHp;
+                default: return Percent(baseStat, effect.Value);
+            }
+        }
+
+        void AddEffect(BattleUnit actor, BattleUnit target, EffectDef effect, long amount)
+        {
+            int existing = target.Effects.FindIndex(e => e.Def == effect
+                || (e.Def.Kind == effect.Kind && (effect.Kind == EffectKind.Fainted || effect.Kind == EffectKind.Bleed)));
+
+            if (existing >= 0 && (effect.Kind == EffectKind.Fainted || effect.Kind == EffectKind.Bleed))
+            {
+                // Fainted và Bleed không chồng: chỉ còn 1, giữ thời hạn và giá trị lớn nhất (KyNangChienDau.md mục 2.6).
+                var current = target.Effects[existing];
+                current.TurnsLeft = Math.Max(current.TurnsLeft, effect.Turns);
+                current.Amount = Math.Max(current.Amount, amount);
+                amount = current.Amount;
+            }
+            else
+            {
+                // Cùng nguồn thì bản mới đè bản cũ, khác nguồn thì chồng lên nhau.
+                if (existing >= 0)
+                    target.Effects.RemoveAt(existing);
+                target.Effects.Add(new ActiveEffect(effect, effect.Turns, amount, target.Index == ActiveUnit));
+            }
+
+            RefreshStats(target);
+            _events.Add(new BattleEvent(BattleEventType.EffectApplied, actor.Side, actor.Index, target.Index, amount, effect: effect));
+        }
+
+        // Luật gốc chỉ nói Buff Cover được ưu tiên. Dự án chưa có Buff Cover nên chọn ngẫu nhiên (suy luận).
+        void DispelOne(BattleUnit target, bool debuff)
+        {
+            var candidates = new List<int>();
+            for (int i = 0; i < target.Effects.Count; i++)
+            {
+                if (target.Effects[i].Def.IsDebuff == debuff)
+                    candidates.Add(i);
+            }
+            if (candidates.Count > 0)
+                RemoveEffect(target, candidates[_rng.NextInt(candidates.Count)]);
+        }
+
+        void RemoveEffect(BattleUnit unit, int index)
+        {
+            var effect = unit.Effects[index].Def;
+            unit.Effects.RemoveAt(index);
+            RefreshStats(unit);
+            _events.Add(new BattleEvent(BattleEventType.EffectRemoved, unit.Side, target: unit.Index, effect: effect));
+        }
+
+        /// <summary>Thời hạn đếm theo pha hành động của người mang (KyNangChienDau.md mục 2.1). Turns = 0 là không có hạn.</summary>
+        void CountDownEffects(BattleUnit unit)
+        {
+            for (int i = 0; i < unit.Effects.Count;)
+            {
+                var effect = unit.Effects[i];
+                if (effect.SkipNextCountdown)
+                {
+                    effect.SkipNextCountdown = false;
+                    i++;
+                }
+                else if (effect.Def.Turns > 0 && --effect.TurnsLeft <= 0)
+                {
+                    RemoveEffect(unit, i);
+                }
+                else
+                {
+                    i++;
+                }
+            }
+        }
+
+        // Shield hấp thụ cả Bleed là suy luận: văn bản gốc chỉ loại trừ sát thương liên tục ở Force Field, không ở Shield.
+        void TickBleed(BattleUnit unit)
+        {
+            var bleed = unit.Effects.Find(e => e.Def.Kind == EffectKind.Bleed);
+            if (bleed == null)
+                return;
+
+            long lost = AbsorbWithShield(unit, bleed.Amount);
+            unit.Hp = Math.Max(0, unit.Hp - lost);
+            _events.Add(new BattleEvent(BattleEventType.BleedDamaged, unit.Side, target: unit.Index, value: lost, targetHp: unit.Hp));
+            HandleDeath(unit);
+        }
+
+        static void RefreshStats(BattleUnit unit)
+        {
+            long atk = 0, def = 0, spd = 0;
+            foreach (var effect in unit.Effects)
+            {
+                if (effect.Def.Kind != EffectKind.Stat)
+                    continue;
+                if (effect.Def.Stat == StatKind.Atk)
+                    atk += effect.Amount;
+                else if (effect.Def.Stat == StatKind.Def)
+                    def += effect.Amount;
+                else
+                    spd += effect.Amount;
+            }
+
+            unit.Stats.Atk = Math.Max(0, unit.Def.Stats.Atk + atk);
+            unit.Stats.Def = Math.Max(0, unit.Def.Stats.Def + def);
+            unit.Stats.Spd = Math.Max(0, unit.Def.Stats.Spd + spd);
+        }
+
+        static long GetStat(CombatStats stats, StatKind stat)
+        {
+            switch (stat)
+            {
+                case StatKind.Atk: return stats.Atk;
+                case StatKind.Def: return stats.Def;
+                default: return stats.Spd;
+            }
+        }
+
+        static bool HasEffect(BattleUnit unit, bool debuff)
+        {
+            return unit.Effects.Exists(e => e.Def.IsDebuff == debuff);
+        }
+
+        static long Percent(long value, int rate)
+        {
+            return checked(value * rate) / Full;
         }
 
         void StartTurn(int turn)
@@ -241,7 +615,7 @@ namespace Shared.Combat
             // Bằng SPD thì theo chỉ số unit, tức theo phe rồi ô đội hình.
             _order.Sort((a, b) =>
             {
-                int bySpd = _units[b].Def.Stats.Spd.CompareTo(_units[a].Def.Stats.Spd);
+                int bySpd = _units[b].Stats.Spd.CompareTo(_units[a].Stats.Spd);
                 return bySpd != 0 ? bySpd : a.CompareTo(b);
             });
             _orderPos = 0;
@@ -258,6 +632,22 @@ namespace Shared.Combat
                         continue;
                     ActiveUnit = unit.Index;
                     _events.Add(new BattleEvent(BattleEventType.ActionStarted, unit.Side, unit.Index));
+
+                    TickBleed(unit);
+                    if (!unit.IsAlive)
+                    {
+                        if (CheckBattleEnd())
+                            return;
+                        continue;
+                    }
+
+                    // Mất lượt: hiệu ứng vẫn đếm lùi, hồi chiêu không giảm (design/flows/03-luot-combat.md mục 1).
+                    if (unit.Effects.Exists(e => e.Def.Kind == EffectKind.Fainted))
+                    {
+                        _events.Add(new BattleEvent(BattleEventType.ActionSkipped, unit.Side, unit.Index));
+                        CountDownEffects(unit);
+                        continue;
+                    }
                     return;
                 }
 

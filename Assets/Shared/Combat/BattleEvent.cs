@@ -6,9 +6,17 @@ namespace Shared.Combat
         EnergyChanged,  // Side, Value = năng lượng mới
         ActionStarted,  // Unit
         ActionUsed,     // Unit, Value = (int)ActionType
-        Damaged,        // Unit → Target, Value = sát thương, Crit, TargetHp
+        Damaged,        // Unit → Target, Value = máu mất sau khi Shield hấp thụ, Crit, TargetHp
         Missed,         // Unit → Target
         Died,           // Target
+        ActionSkipped,  // Unit bị Fainted, mất pha hành động
+        Healed,         // Unit → Target, Value = máu hồi thực tế, TargetHp
+        BleedDamaged,   // Target, Value = máu mất sau khi Shield hấp thụ, TargetHp
+        SelfDamaged,    // Unit, Value = máu mất, TargetHp
+        ShieldAbsorbed, // Target, Value = lượng Shield hấp thụ
+        EffectApplied,  // Unit → Target, Effect, Value = lượng hiệu ứng (Bleed, Shield, Stat)
+        EffectResisted, // Unit → Target, Effect
+        EffectRemoved,  // Target, Effect: hết hạn, bị xua hoặc Shield cạn
         BattleEnded,    // Value = (int)BattleResult
     }
 
@@ -22,8 +30,9 @@ namespace Shared.Combat
         public readonly long Value;
         public readonly bool Crit;
         public readonly long TargetHp;
+        public readonly EffectDef Effect;
 
-        public BattleEvent(BattleEventType type, Side side = Side.Player, int unit = -1, int target = -1, long value = 0, bool crit = false, long targetHp = 0)
+        public BattleEvent(BattleEventType type, Side side = Side.Player, int unit = -1, int target = -1, long value = 0, bool crit = false, long targetHp = 0, EffectDef effect = null)
         {
             Type = type;
             Side = side;
@@ -32,6 +41,7 @@ namespace Shared.Combat
             Value = value;
             Crit = crit;
             TargetHp = targetHp;
+            Effect = effect;
         }
     }
 }

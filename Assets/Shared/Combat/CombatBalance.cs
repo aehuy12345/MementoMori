@@ -14,6 +14,7 @@ namespace Shared.Combat
         public int KElemCrit = 1000;
         public int KElemHit = 1000;
         public int KDmgVar = 500;
+        public int KDebuffMax = 3000;
 
         public int EnergyMax = 10;
         public int EnergyStart = 3;
