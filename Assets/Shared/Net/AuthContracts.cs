@@ -6,6 +6,12 @@ namespace Shared.Net
     // server bật IncludeFields và giữ nguyên tên field (PascalCase).
 
     [Serializable]
+    public class VersionResponse
+    {
+        public string MasterHash;
+    }
+
+    [Serializable]
     public class GuestRegisterResponse
     {
         public string AccountId;
