@@ -83,4 +83,60 @@ namespace Shared.Net
         public string Code;
         public PlayerItemDto[] Missing;
     }
+
+    [Serializable]
+    public class CharacterDto
+    {
+        public long Id;
+        public long CharacterId;
+        /// <summary>Level hiển thị. Nhân vật trong ô Level Link có level theo ô, còn lại bằng OwnLevel.</summary>
+        public int Level;
+        /// <summary>Level gốc, nhân vật trở về level này khi gỡ khỏi ô.</summary>
+        public int OwnLevel;
+        public int Rarity;
+        public bool IsBase;
+    }
+
+    [Serializable]
+    public class LevelLinkSlotDto
+    {
+        public int SlotIndex;
+        /// <summary>0 nếu ô trống.</summary>
+        public long PlayerCharacterId;
+        /// <summary>0 nếu ô không trong thời gian chờ.</summary>
+        public long CooldownUntilUnix;
+    }
+
+    [Serializable]
+    public class CharacterListResponse
+    {
+        public CharacterDto[] Characters;
+        public LevelLinkSlotDto[] Slots;
+    }
+
+    [Serializable]
+    public class LevelLinkSetRequest
+    {
+        public string RequestId;
+        public long PlayerCharacterId;
+    }
+
+    [Serializable]
+    public class LevelLinkRemoveRequest
+    {
+        public string RequestId;
+    }
+
+    [Serializable]
+    public class LevelLinkError
+    {
+        public const string NoSlot = "NO_SLOT";
+        public const string SlotOccupied = "SLOT_OCCUPIED";
+        public const string SlotCooldown = "SLOT_COOLDOWN";
+        public const string SlotEmpty = "SLOT_EMPTY";
+        public const string AlreadyInSlot = "ALREADY_IN_SLOT";
+        public const string IsBase = "IS_BASE";
+
+        public string Code;
+    }
 }
