@@ -55,4 +55,32 @@ namespace Shared.Net
         public long MaxQuestId;
         public PlayerItemDto[] Items;
     }
+
+    [Serializable]
+    public class LevelUpRequest
+    {
+        public string RequestId;
+        public int Count;
+    }
+
+    [Serializable]
+    public class LevelUpResponse
+    {
+        public int Level;
+        public int LevelsGained;
+        public int PartyLevel;
+        public PlayerItemDto[] Items;
+    }
+
+    [Serializable]
+    public class LevelUpError
+    {
+        public const string InLevelLink = "IN_LEVEL_LINK";
+        public const string PartyLevelMode = "PARTY_LEVEL_MODE";
+        public const string RarityCap = "RARITY_CAP";
+        public const string NotEnoughItems = "NOT_ENOUGH_ITEMS";
+
+        public string Code;
+        public PlayerItemDto[] Missing;
+    }
 }
