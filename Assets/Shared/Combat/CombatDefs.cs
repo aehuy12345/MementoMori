@@ -23,6 +23,9 @@ namespace Shared.Combat
         SingleEnemy,
         AllEnemies,
         NoEnemy,    // Skill không đánh địch, chỉ có hiệu ứng.
+        RandomEnemies,      // TargetCount địch ngẫu nhiên, không trùng nhau
+        HighestHpEnemies,   // TargetCount địch có HP hiện tại cao nhất
+        FrontAndAdjacent,   // Địch đối diện và các ô kề
     }
 
     public enum EffectKind
@@ -123,6 +126,8 @@ namespace Shared.Combat
         public int Multiplier;
         public DamageType DamageType;
         public TargetKind Target;
+        public int TargetCount = 1;
+        public int Hits = 1;
         public int BaseCooldown;
 
         // -1 = dùng mặc định: CD = làm tròn lên (CD gốc / 2), giá theo ô skill (GamePlay.md mục 2, 3).

@@ -230,40 +230,123 @@ namespace Shared.Combat
             else
                 actor.Skill2Cooldown = skill.Cooldown;
 
-            var targets = new List<BattleUnit>();
-            if (skill.Target == TargetKind.SingleEnemy)
-            {
-                targets.Add(_units[command.Target]);
-            }
-            else if (skill.Target == TargetKind.AllEnemies)
-            {
-                foreach (var unit in _units)
-                {
-                    if (unit.Side != actor.Side && unit.IsAlive)
-                        targets.Add(unit);
-                }
-            }
+            var targets = SelectTargets(actor, skill, command.Target);
 
             ApplyEffects(actor, skill, true, targets, 0);
 
             var struck = new List<BattleUnit>();
             long totalDamage = 0;
-            foreach (var target in targets)
+            foreach (var firstTarget in targets)
             {
-                int multiplier = skill.Multiplier;
-                if (skill.DebuffedTargetDamageRate > 0 && HasEffect(target, true))
-                    multiplier = (int)Percent(multiplier, skill.DebuffedTargetDamageRate);
-                bool guaranteed = target.Hp * Full <= target.MaxHp * skill.GuaranteedHitHpRate;
-
-                var hit = Strike(actor, target, multiplier, skill.DamageType, guaranteed);
-                if (hit.Hit)
+                var target = firstTarget;
+                for (int i = 0; i < skill.Hits; i++)
                 {
-                    struck.Add(target);
-                    totalDamage += hit.Damage;
+                    // Mục tiêu chết giữa chừng thì đòn còn lại chuyển sang địch ngẫu nhiên, hết địch thì dừng.
+                    if (!target.IsAlive)
+                    {
+                        var living = LivingEnemies(actor);
+                        if (living.Count == 0)
+                            break;
+                        target = living[_rng.NextInt(living.Count)];
+                    }
+
+                    int multiplier = skill.Multiplier;
+                    if (skill.DebuffedTargetDamageRate > 0 && HasEffect(target, true))
+                        multiplier = (int)Percent(multiplier, skill.DebuffedTargetDamageRate);
+                    bool guaranteed = target.Hp * Full <= target.MaxHp * skill.GuaranteedHitHpRate;
+
+                    var hit = Strike(actor, target, multiplier, skill.DamageType, guaranteed);
+                    if (hit.Hit)
+                    {
+                        // Hiệu ứng sau đòn chỉ gieo một lần cho mỗi mục tiêu, dù trúng nhiều đòn.
+                        if (!struck.Contains(target))
+                            struck.Add(target);
+                        totalDamage += hit.Damage;
+                    }
                 }
             }
 
             ApplyEffects(actor, skill, false, struck, totalDamage);
+        }
+
+        List<BattleUnit> SelectTargets(BattleUnit actor, SkillDef skill, int commandTarget)
+        {
+            switch (skill.Target)
+            {
+                case TargetKind.SingleEnemy:
+                    return new List<BattleUnit> { _units[commandTarget] };
+                case TargetKind.AllEnemies:
+                    return LivingEnemies(actor);
+                case TargetKind.RandomEnemies:
+                    // Xác suất đều nhau: game chỉ nói ưu tiên ô đối diện, không công bố trọng số (KyNangChienDau.md mục 2.2).
+                    return KeepRandom(LivingEnemies(actor), skill.TargetCount);
+                case TargetKind.HighestHpEnemies:
+                {
+                    // Hòa nhau thì chọn ô đứng trước (KyNangChienDau.md mục 2.2).
+                    var enemies = LivingEnemies(actor);
+                    enemies.Sort((a, b) => a.Hp != b.Hp ? b.Hp.CompareTo(a.Hp) : a.Index.CompareTo(b.Index));
+                    enemies.RemoveRange(Math.Min(skill.TargetCount, enemies.Count), Math.Max(0, enemies.Count - skill.TargetCount));
+                    return enemies;
+                }
+                case TargetKind.FrontAndAdjacent:
+                    return FrontAndAdjacent(actor);
+                default:
+                    return new List<BattleUnit>();
+            }
+        }
+
+        // Đội hình là một hàng ô (suy luận): ô kề là ô liền trước và liền sau. Ô đối diện trống hoặc đã chết thì chọn ngẫu nhiên.
+        List<BattleUnit> FrontAndAdjacent(BattleUnit actor)
+        {
+            var enemies = new List<BattleUnit>();
+            int actorSlot = 0;
+            foreach (var unit in _units)
+            {
+                if (unit.Side != actor.Side)
+                    enemies.Add(unit);
+                else if (unit.Index < actor.Index)
+                    actorSlot++;
+            }
+
+            int center = actorSlot;
+            if (center >= enemies.Count || !enemies[center].IsAlive)
+            {
+                var living = LivingEnemies(actor);
+                center = enemies.IndexOf(living[_rng.NextInt(living.Count)]);
+            }
+
+            var targets = new List<BattleUnit> { enemies[center] };
+            if (center > 0 && enemies[center - 1].IsAlive)
+                targets.Add(enemies[center - 1]);
+            if (center + 1 < enemies.Count && enemies[center + 1].IsAlive)
+                targets.Add(enemies[center + 1]);
+            return targets;
+        }
+
+        List<BattleUnit> LivingEnemies(BattleUnit actor)
+        {
+            var enemies = new List<BattleUnit>();
+            foreach (var unit in _units)
+            {
+                if (unit.Side != actor.Side && unit.IsAlive)
+                    enemies.Add(unit);
+            }
+            return enemies;
+        }
+
+        /// <summary>Giữ lại tối đa count unit ngẫu nhiên, không trùng nhau.</summary>
+        List<BattleUnit> KeepRandom(List<BattleUnit> units, int count)
+        {
+            count = Math.Min(count, units.Count);
+            for (int i = 0; i < count; i++)
+            {
+                int pick = _rng.NextInt(i, units.Count);
+                var swap = units[i];
+                units[i] = units[pick];
+                units[pick] = swap;
+            }
+            units.RemoveRange(count, units.Count - count);
+            return units;
         }
 
         HitResult Strike(BattleUnit actor, BattleUnit target, int multiplier, DamageType type, bool guaranteedHit = false)
@@ -395,18 +478,7 @@ namespace Shared.Combat
                     return new List<BattleUnit> { best };
                 }
                 case EffectTarget.RandomAllies:
-                {
-                    int count = Math.Min(effect.Count, allies.Count);
-                    for (int i = 0; i < count; i++)
-                    {
-                        int pick = _rng.NextInt(i, allies.Count);
-                        var swap = allies[i];
-                        allies[i] = allies[pick];
-                        allies[pick] = swap;
-                    }
-                    allies.RemoveRange(count, allies.Count - count);
-                    return allies;
-                }
+                    return KeepRandom(allies, effect.Count);
                 default:
                     return allies;
             }
