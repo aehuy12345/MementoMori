@@ -120,6 +120,9 @@ namespace Shared.Combat
         public IReadOnlyList<BattleUnit> Units => _units;
         public IReadOnlyList<BattleEvent> Events => _events;
 
+        /// <summary>Các unit còn đi sau trong TURN này, theo thứ tự. Có thể gồm unit đã chết.</summary>
+        public IReadOnlyList<int> UpcomingUnits => _order.GetRange(_orderPos, _order.Count - _orderPos);
+
         public Battle(IReadOnlyList<UnitDef> player, IReadOnlyList<UnitDef> enemy, ulong seed, CombatBalance balance)
         {
             AddTeam(player, Side.Player);
@@ -501,7 +504,7 @@ namespace Shared.Combat
             }
         }
 
-        static bool MeetsCondition(BattleUnit actor, BattleUnit target, EffectCondition condition)
+        internal static bool MeetsCondition(BattleUnit actor, BattleUnit target, EffectCondition condition)
         {
             switch (condition)
             {
@@ -674,7 +677,7 @@ namespace Shared.Combat
             }
         }
 
-        static bool HasEffect(BattleUnit unit, bool debuff)
+        internal static bool HasEffect(BattleUnit unit, bool debuff)
         {
             return unit.Effects.Exists(e => e.Def.IsDebuff == debuff);
         }
@@ -782,12 +785,12 @@ namespace Shared.Combat
             return index >= 0 && index < _units.Count && _units[index].Side != actor.Side && _units[index].IsAlive;
         }
 
-        static SkillDef GetSkill(BattleUnit unit, ActionType action)
+        internal static SkillDef GetSkill(BattleUnit unit, ActionType action)
         {
             return action == ActionType.Skill1 ? unit.Def.Skill1 : unit.Def.Skill2;
         }
 
-        static int GetCooldown(BattleUnit unit, ActionType action)
+        internal static int GetCooldown(BattleUnit unit, ActionType action)
         {
             return action == ActionType.Skill1 ? unit.Skill1Cooldown : unit.Skill2Cooldown;
         }
