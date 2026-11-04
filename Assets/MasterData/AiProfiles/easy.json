@@ -1,0 +1,12 @@
+{
+  "Damage": 10,
+  "Heal": 12,
+  "Shield": 8,
+  "Buff": 1,
+  "Debuff": 1,
+  "Fainted": 3,
+  "Dispel": 1,
+  "EnergyCost": 500,
+  "TargetPreference": 5000,
+  "Noise": 300000
+}
