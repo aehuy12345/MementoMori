@@ -1,9 +1,12 @@
+using System;
+
 namespace Shared.AI
 {
     /// <summary>
     /// Bộ trọng số của AI chấm điểm (AI_Combat.md mục 4, 6). Chỉ dùng số nguyên để tính điểm tất định.
     /// Đặc trưng tính theo phần vạn, nên điểm = phần vạn × trọng số. Đây là số tay, sẽ được train lại.
     /// </summary>
+    [Serializable]
     public sealed class AiProfile
     {
         public int Damage = 10;         // Theo phần vạn HP tối đa của mục tiêu. Tính cả Bleed
