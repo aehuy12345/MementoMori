@@ -26,6 +26,10 @@ namespace Shared.Combat
         RandomEnemies,      // TargetCount địch ngẫu nhiên, không trùng nhau
         HighestHpEnemies,   // TargetCount địch có HP hiện tại cao nhất
         FrontAndAdjacent,   // Địch đối diện và các ô kề
+        FrontEnemy,         // Chỉ địch đối diện
+        LowestHpEnemies,    // TargetCount địch có HP hiện tại thấp nhất
+        HighestHpRateEnemies, // TargetCount địch có tỉ lệ HP còn lại cao nhất
+        HighestSpdEnemies,  // TargetCount địch có SPD trong trận cao nhất
     }
 
     public enum EffectKind

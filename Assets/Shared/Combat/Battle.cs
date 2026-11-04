@@ -281,22 +281,24 @@ namespace Shared.Combat
                     // Xác suất đều nhau: game chỉ nói ưu tiên ô đối diện, không công bố trọng số (KyNangChienDau.md mục 2.2).
                     return KeepRandom(LivingEnemies(actor), skill.TargetCount);
                 case TargetKind.HighestHpEnemies:
-                {
-                    // Hòa nhau thì chọn ô đứng trước (KyNangChienDau.md mục 2.2).
-                    var enemies = LivingEnemies(actor);
-                    enemies.Sort((a, b) => a.Hp != b.Hp ? b.Hp.CompareTo(a.Hp) : a.Index.CompareTo(b.Index));
-                    enemies.RemoveRange(Math.Min(skill.TargetCount, enemies.Count), Math.Max(0, enemies.Count - skill.TargetCount));
-                    return enemies;
-                }
+                    return TopEnemies(actor, skill.TargetCount, (a, b) => b.Hp.CompareTo(a.Hp));
+                case TargetKind.LowestHpEnemies:
+                    return TopEnemies(actor, skill.TargetCount, (a, b) => a.Hp.CompareTo(b.Hp));
+                case TargetKind.HighestHpRateEnemies:
+                    return TopEnemies(actor, skill.TargetCount, (a, b) => checked(b.Hp * a.MaxHp).CompareTo(checked(a.Hp * b.MaxHp)));
+                case TargetKind.HighestSpdEnemies:
+                    return TopEnemies(actor, skill.TargetCount, (a, b) => b.Stats.Spd.CompareTo(a.Stats.Spd));
                 case TargetKind.FrontAndAdjacent:
-                    return FrontAndAdjacent(actor);
+                    return FrontTargets(actor, true);
+                case TargetKind.FrontEnemy:
+                    return FrontTargets(actor, false);
                 default:
                     return new List<BattleUnit>();
             }
         }
 
         // Đội hình là một hàng ô (suy luận): ô kề là ô liền trước và liền sau. Ô đối diện trống hoặc đã chết thì chọn ngẫu nhiên.
-        List<BattleUnit> FrontAndAdjacent(BattleUnit actor)
+        List<BattleUnit> FrontTargets(BattleUnit actor, bool includeAdjacent)
         {
             var enemies = new List<BattleUnit>();
             int actorSlot = 0;
@@ -316,11 +318,26 @@ namespace Shared.Combat
             }
 
             var targets = new List<BattleUnit> { enemies[center] };
+            if (!includeAdjacent)
+                return targets;
             if (center > 0 && enemies[center - 1].IsAlive)
                 targets.Add(enemies[center - 1]);
             if (center + 1 < enemies.Count && enemies[center + 1].IsAlive)
                 targets.Add(enemies[center + 1]);
             return targets;
+        }
+
+        // Hòa nhau thì chọn ô đứng trước (KyNangChienDau.md mục 2.2).
+        List<BattleUnit> TopEnemies(BattleUnit actor, int count, Comparison<BattleUnit> order)
+        {
+            var enemies = LivingEnemies(actor);
+            enemies.Sort((a, b) =>
+            {
+                int byOrder = order(a, b);
+                return byOrder != 0 ? byOrder : a.Index.CompareTo(b.Index);
+            });
+            enemies.RemoveRange(Math.Min(count, enemies.Count), Math.Max(0, enemies.Count - count));
+            return enemies;
         }
 
         List<BattleUnit> LivingEnemies(BattleUnit actor)
