@@ -24,7 +24,7 @@ namespace Game.BattleScene
             var main = new GameObject("Main Camera");
             main.tag = "MainCamera";
             Camera = main.AddComponent<Camera>();
-            Camera.clearFlags = CameraClearFlags.SolidColor;
+            Camera.clearFlags = CameraClearFlags.Skybox;
             Camera.backgroundColor = new Color(0.08f, 0.09f, 0.12f);
             Camera.rect = new Rect(0f, 0.3f, 1f, 0.7f); // Sân chiếm 70% trên, 30% dưới để trống cho thẻ sau.
             main.AddComponent<AudioListener>();

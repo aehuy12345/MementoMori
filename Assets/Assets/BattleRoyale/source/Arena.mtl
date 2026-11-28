@@ -1,0 +1,27 @@
+# Blender MTL File: 'None'
+# Material Count: 2
+
+newmtl light_cool
+Ns 900.000000
+Ka 1.000000 1.000000 1.000000
+Kd 1.000000 1.000000 1.000000
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+Ni 3.950000
+d 1.000000
+illum 1
+map_Bump ../textures/metal_doodad_a_bump.png
+map_Kd ../textures/metal_doodad_a.png
+map_Ke ../textures/metal_doodad_a_illum.png
+
+newmtl walls
+Ns 900.000000
+Ka 1.000000 1.000000 1.000000
+Kd 1.000000 1.000000 1.000000
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+Ni 0.000000
+d 1.000000
+illum 1
+map_Bump ../textures/human_metal_armor_bump.png
+map_Kd ../textures/human_metal_armor.png
