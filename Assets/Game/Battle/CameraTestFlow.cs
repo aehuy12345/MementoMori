@@ -17,9 +17,10 @@ namespace Game.BattleScene
         [Header("Battle")]
         public CinemachineCamera AlphaSplit, BetaSplit;
         public Transform WitchActionAlpha, WitchActionBeta;
-        public Transform WitchActionAlphaCamEnd, WitchActionBetaCamEnd;
+        [Tooltip("Đường trượt chỉnh tay: knot đầu đặt tại camera Split, knot cuối là chỗ camera dừng.")]
+        public SplineContainer AlphaActionSpline, BetaActionSpline;
         [Min(.1f)] public float ApproachSeconds = 1.5f;
-        [Tooltip("Fade đen nhanh ở cuối đường trượt, rồi mở ra ở CamEnd.")]
+        [Tooltip("Fade đen nhanh ở cuối đường trượt, rồi mở ra ở knot cuối của spline.")]
         [Min(.05f)] public float BlinkSeconds = .15f;
         [Min(.1f)] public float TurnSeconds = 3;
         [Tooltip("Số lượt giả lập, xong thì quay về Overview.")]
@@ -39,30 +40,28 @@ namespace Game.BattleScene
 
         static readonly Rect FullScreen = new Rect(0, 0, 1, 1);
 
-        // One team's battle camera: its output, its vcam, and the spline built at runtime to reach CamEnd.
+        // One team's battle camera: its output, its vcam, and the hand-made spline it slides along.
         sealed class Side
         {
             public CinemachineCamera Cm;
             public Camera Output;
-            public Transform SplitAim, WitchAction, CamEnd;
+            public Transform SplitAim, WitchAction;
             public SplineContainer Path;
             public Vector3 Home;
             public bool Arrived;
         }
 
-        static Side MakeSide(CinemachineCamera cm, Camera output, Transform splitAim, Transform witchAction, Transform camEnd, string pathName) =>
+        static Side MakeSide(CinemachineCamera cm, Camera output, Transform splitAim, Transform witchAction, SplineContainer path) =>
             new Side
             {
-                Cm = cm, Output = output, SplitAim = splitAim, WitchAction = witchAction, CamEnd = camEnd,
-                // Kept at the world origin so knots in local space are world positions.
-                Path = new GameObject(pathName).AddComponent<SplineContainer>(),
+                Cm = cm, Output = output, SplitAim = splitAim, WitchAction = witchAction, Path = path,
                 Home = cm.transform.position,
             };
 
         void Awake()
         {
-            alpha = MakeSide(AlphaSplit, AlphaSplitOutput, AlphaPoint, WitchActionAlpha, WitchActionAlphaCamEnd, "Alpha ActionSpline");
-            beta = MakeSide(BetaSplit, BetaSplitOutput, BetaPoint, WitchActionBeta, WitchActionBetaCamEnd, "Beta ActionSpline");
+            alpha = MakeSide(AlphaSplit, AlphaSplitOutput, AlphaPoint, WitchActionAlpha, AlphaActionSpline);
+            beta = MakeSide(BetaSplit, BetaSplitOutput, BetaPoint, WitchActionBeta, BetaActionSpline);
             // Aim points follow the team centers computed when the battle starts.
             AlphaPoint.position = TeamCenter(AlphaTeam);
             BetaPoint.position = TeamCenter(BetaTeam);
@@ -208,15 +207,11 @@ namespace Game.BattleScene
             yield return Fade(0);
         }
 
-        // First turn of a team: a 2-knot spline from where the vcam stands to CamEnd, aiming at WitchAction.
-        // A quick black blink covers the last BlinkSeconds of the slide, then opens at CamEnd.
+        // First turn of a team: slides along the team's hand-made spline, aiming at WitchAction.
+        // A quick black blink covers the last BlinkSeconds of the slide, then opens at the spline's end.
         IEnumerator Approach(Side side)
         {
             side.Cm.Target.LookAtTarget = side.WitchAction;
-            var spline = side.Path.Spline;
-            spline.Clear();
-            spline.Add(new BezierKnot(side.Cm.transform.position));
-            spline.Add(new BezierKnot(side.CamEnd.position));
             float blinkStart = Mathf.Max(0, ApproachSeconds - BlinkSeconds);
             for (float t = 0; t < ApproachSeconds; t += Time.unscaledDeltaTime)
             {
@@ -225,7 +220,7 @@ namespace Game.BattleScene
                 yield return null;
             }
             black = 1;
-            side.Cm.transform.position = side.CamEnd.position;
+            side.Cm.transform.position = side.Path.EvaluatePosition(1);
             side.Cm.PreviousStateIsValid = false;
             side.Arrived = true;
             yield return null;
