@@ -15,6 +15,11 @@ MonoBehaviour:
   m_GroupName: Default Local Group
   m_GUID: e3074cf316f7ece45aa61ac453774697
   m_SerializeEntries:
+  - m_GUID: 28d328a241778ad4f9c790a1786fa9e9
+    m_Address: IconWitch
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 7458fdd0926e2bd4cb7c81054ac120be
     m_Address: MasterData/master
     m_ReadOnly: 0
