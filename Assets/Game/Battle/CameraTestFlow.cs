@@ -14,6 +14,10 @@ namespace Game.BattleScene
         public Transform ArenaCenter, AlphaPoint, BetaPoint;
         public CinemachineCamera Overview, Intro, AlphaScan, BetaScan;
         public Camera AlphaSplitOutput, BetaSplitOutput;
+        [Header("Chọn nhân vật")]
+        [Tooltip("Canvas hiện ở CM Overview, ẩn khi luồng camera chạy.")]
+        public GameObject CharacterSelectCanvas;
+        public Button StartButton;
         [Header("Battle")]
         public CinemachineCamera AlphaSplit, BetaSplit;
         public Transform WitchActionAlpha, WitchActionBeta;
@@ -25,8 +29,6 @@ namespace Game.BattleScene
         [Min(.1f)] public float TurnSeconds = 3;
         [Tooltip("Số lượt giả lập, xong thì quay về Overview.")]
         [Min(1)] public int BattleTurns = 6;
-        public Button StartButton;
-        public Text StageLabel;
         [Tooltip("Speed giả lập, chưa đọc từ combat. Bằng nhau thì Alpha đi trước.")]
         public float AlphaSpeed = 100, BetaSpeed = 100;
         [Min(.1f)] public float SplineSeconds = 3;
@@ -35,7 +37,6 @@ namespace Game.BattleScene
         [Min(0)] public float PushHoldSeconds = .4f;
         [Min(0)] public float IntroBlendSeconds = .8f;
         float black;
-        Canvas hud;
         Side alpha, beta;
 
         static readonly Rect FullScreen = new Rect(0, 0, 1, 1);
@@ -66,10 +67,13 @@ namespace Game.BattleScene
             AlphaPoint.position = TeamCenter(AlphaTeam);
             BetaPoint.position = TeamCenter(BetaTeam);
             ArenaCenter.position = (AlphaPoint.position + BetaPoint.position) * .5f;
-            hud = StartButton.GetComponentInParent<Canvas>().rootCanvas;
-            StartButton.onClick.AddListener(() => StartCoroutine(Run()));
             Show(Overview);
-            SetStage("1. Chọn nhân vật (Overview) — bấm Start");
+            CharacterSelectCanvas.SetActive(true);
+            StartButton.onClick.AddListener(() =>
+            {
+                CharacterSelectCanvas.SetActive(false);
+                StartCoroutine(Run());
+            });
         }
 
         public static Vector3 TeamCenter(Transform team)
@@ -85,8 +89,6 @@ namespace Game.BattleScene
             }
             return count > 0 ? sum / count : team.position;
         }
-
-        void SetStage(string text) { if (StageLabel != null) StageLabel.text = text; }
 
         // The live shot has Priority 20, the rest 0. Spline shots stay disabled unless live.
         void Show(CinemachineCamera live)
@@ -138,7 +140,6 @@ namespace Game.BattleScene
 
         IEnumerator Run()
         {
-            StartButton.interactable = false;
             foreach (var side in new[] { alpha, beta })
             {
                 side.Cm.transform.position = side.Home;
@@ -146,24 +147,20 @@ namespace Game.BattleScene
                 side.Arrived = false;
             }
 
-            SetStage("2. Intro");
             Intro.GetComponent<CinemachineSplineDolly>().CameraPosition = 0;
             Blend(CinemachineBlendDefinition.Styles.EaseInOut, IntroBlendSeconds);
             Show(Intro);
             yield return RunSpline(Intro);
 
-            SetStage("3. Quét đội Alpha");
             yield return CutUnderBlack(AlphaScan);
             yield return RunSpline(AlphaScan);
 
-            SetStage("4. Quét đội Beta");
             yield return CutUnderBlack(BetaScan);
             yield return RunSpline(BetaScan);
 
-            SetStage("5. Chia màn hình");
             Show(Overview);
-            AlphaSplitOutput.rect = new Rect(0, .3f, .5f, .7f);
-            BetaSplitOutput.rect = new Rect(.5f, .3f, .5f, .7f);
+            AlphaSplitOutput.rect = new Rect(0, 0, .5f, 1);
+            BetaSplitOutput.rect = new Rect(.5f, 0, .5f, 1);
             AlphaSplitOutput.gameObject.SetActive(true);
             BetaSplitOutput.gameObject.SetActive(true);
             yield return null;
@@ -184,14 +181,12 @@ namespace Game.BattleScene
             }
             yield return Fade(1);
 
-            SetStage("7. Hết lượt thử (Overview) — bấm Start để chạy lại");
             AlphaSplitOutput.gameObject.SetActive(false);
             BetaSplitOutput.gameObject.SetActive(false);
-            hud.enabled = true;
             Overview.PreviousStateIsValid = false;
             yield return null;
             yield return Fade(0);
-            StartButton.interactable = true;
+            CharacterSelectCanvas.SetActive(true);
         }
 
         // Fades to black, swaps to the next team's output at full screen, fades back in.
@@ -238,21 +233,19 @@ namespace Game.BattleScene
                     Mathf.Lerp(from.width, FullScreen.width, f), Mathf.Lerp(from.height, FullScreen.height, f));
                 yield return null;
             }
-            // The front half now covers the whole screen, HUD area included.
             front.rect = FullScreen;
             back.gameObject.SetActive(false);
-            hud.enabled = false;
             yield return new WaitForSecondsRealtime(PushHoldSeconds);
         }
 
-        // Black covers the top 70% while the HUD is shown, the whole screen while it is hidden.
+        // Black fade over the whole screen.
         void OnGUI()
         {
             if (black <= 0) return;
             var previous = GUI.color;
             GUI.depth = -1000;
             GUI.color = new Color(0, 0, 0, black);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height * (hud.enabled ? .7f : 1)), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = previous;
         }
     }
