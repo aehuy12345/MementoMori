@@ -68,10 +68,7 @@ namespace Game.BattleScene
         {
             alpha = MakeSide(AlphaSplit, AlphaSplitOutput, AlphaPoint, WitchActionAlpha, AlphaActionSpline);
             beta = MakeSide(BetaSplit, BetaSplitOutput, BetaPoint, WitchActionBeta, BetaActionSpline);
-            // Aim points follow the team centers computed when the battle starts.
-            AlphaPoint.position = TeamCenter(AlphaTeam);
-            BetaPoint.position = TeamCenter(BetaTeam);
-            ArenaCenter.position = (AlphaPoint.position + BetaPoint.position) * .5f;
+            PlaceAimPoints();
             Show(Overview);
             CharacterSelectCanvas.SetActive(true);
             // Combat needs at least one character per team.
@@ -82,6 +79,14 @@ namespace Game.BattleScene
                 CharacterSelectCanvas.SetActive(false);
                 StartCoroutine(Run());
             });
+        }
+
+        // Aim points follow the team centers; podiums without a character are hidden, so this runs again when the battle starts.
+        void PlaceAimPoints()
+        {
+            AlphaPoint.position = TeamCenter(AlphaTeam);
+            BetaPoint.position = TeamCenter(BetaTeam);
+            ArenaCenter.position = (AlphaPoint.position + BetaPoint.position) * .5f;
         }
 
         public static Vector3 TeamCenter(Transform team)
@@ -163,6 +168,7 @@ namespace Game.BattleScene
         {
             if (master == null) yield return BattleSceneController.LoadMaster(m => master = m);
             bool alphaFirst = AlphaActsFirst(master, PlayerTeam.Ids, BotTeam.CharacterIds);
+            PlaceAimPoints();
 
             foreach (var side in new[] { alpha, beta })
             {
@@ -176,12 +182,17 @@ namespace Game.BattleScene
             Show(Intro);
             yield return RunSpline(Intro);
 
+            // Each scan shows only its own team (swapped under black); both come back for the split screen.
+            BetaTeam.gameObject.SetActive(false);
             yield return CutUnderBlack(AlphaScan);
             yield return RunSpline(AlphaScan);
 
+            AlphaTeam.gameObject.SetActive(false);
+            BetaTeam.gameObject.SetActive(true);
             yield return CutUnderBlack(BetaScan);
             yield return RunSpline(BetaScan);
 
+            AlphaTeam.gameObject.SetActive(true);
             Show(Overview);
             AlphaSplitOutput.rect = new Rect(0, 0, .5f, 1);
             BetaSplitOutput.rect = new Rect(.5f, 0, .5f, 1);
