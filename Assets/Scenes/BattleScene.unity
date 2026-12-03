@@ -6395,6 +6395,7 @@ GameObject:
   - component: {fileID: 1894711377}
   - component: {fileID: 1894711379}
   - component: {fileID: 1894711378}
+  - component: {fileID: 1894711380}
   m_Layer: 5
   m_Name: BetaInfo
   m_TagString: Untagged
@@ -6402,6 +6403,27 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
+--- !u!114 &1894711380
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1894711376}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dd18cd453a3344f2bd6b57fd78e24102, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Game.BattleScene.BotTeam
+  CharacterIds: 0e0000001500000016000000180000001a000000
+  Slots:
+  - {fileID: 472747454}
+  - {fileID: 1389439603}
+  - {fileID: 1290529835}
+  - {fileID: 696366306}
+  - {fileID: 474631962}
+  TeamName: {fileID: 1987906368}
+  BotName: BOT
 --- !u!224 &1894711377
 RectTransform:
   m_ObjectHideFlags: 0

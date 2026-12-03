@@ -19,6 +19,8 @@ namespace Game.BattleScene
 
         readonly List<AsyncOperationHandle<Sprite>> handles = new List<AsyncOperationHandle<Sprite>>();
 
+        public static string IconAddress(int id) => $"{IconFolder}/CHR_{id:D6}_00_s.png";
+
         void Start()
         {
             foreach (var id in SampleUnits.CharacterIds)
@@ -26,7 +28,7 @@ namespace Game.BattleScene
                 var slot = Instantiate(SlotPrefab, Content);
                 slot.name = $"CharacterSlot {id}";
                 var image = slot.GetComponentInChildren<Image>();
-                var address = $"{IconFolder}/CHR_{id:D6}_00_s.png";
+                var address = IconAddress(id);
                 var handle = Addressables.LoadAssetAsync<Sprite>(address);
                 handles.Add(handle);
                 handle.Completed += h =>
