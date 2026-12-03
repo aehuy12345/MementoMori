@@ -32,6 +32,9 @@ namespace Game.BattleScene
 
         public bool Contains(int id) => ids.Contains(id);
 
+        /// <summary>Character ids in slot order.</summary>
+        public IReadOnlyList<int> Ids => ids;
+
         /// <summary>Puts the character in the first empty slot; does nothing when the team is full.</summary>
         public void Add(int id, Sprite icon)
         {

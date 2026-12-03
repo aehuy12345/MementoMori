@@ -1,4 +1,7 @@
 using System.Collections;
+using System.Collections.Generic;
+using Shared.Combat;
+using Shared.Data;
 using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.Splines;
@@ -18,6 +21,9 @@ namespace Game.BattleScene
         [Tooltip("Canvas hiện ở CM Overview, ẩn khi luồng camera chạy.")]
         public GameObject CharacterSelectCanvas;
         public Button StartButton;
+        [Tooltip("Đội Alpha (người chơi chọn) và đội Beta (bot), dùng để tìm nhân vật đi đầu theo combat.")]
+        public PlayerTeam PlayerTeam;
+        public BotTeam BotTeam;
         [Header("Battle")]
         public CinemachineCamera AlphaSplit, BetaSplit;
         public Transform WitchActionAlpha, WitchActionBeta;
@@ -29,8 +35,6 @@ namespace Game.BattleScene
         [Min(.1f)] public float TurnSeconds = 3;
         [Tooltip("Số lượt giả lập, xong thì quay về Overview.")]
         [Min(1)] public int BattleTurns = 6;
-        [Tooltip("Speed giả lập, chưa đọc từ combat. Bằng nhau thì Alpha đi trước.")]
-        public float AlphaSpeed = 100, BetaSpeed = 100;
         [Min(.1f)] public float SplineSeconds = 3;
         [Min(.05f)] public float FadeSeconds = .35f;
         [Min(.1f)] public float PushSeconds = 1.4f;
@@ -38,6 +42,7 @@ namespace Game.BattleScene
         [Min(0)] public float IntroBlendSeconds = .8f;
         float black;
         Side alpha, beta;
+        MasterData master;
 
         static readonly Rect FullScreen = new Rect(0, 0, 1, 1);
 
@@ -69,6 +74,9 @@ namespace Game.BattleScene
             ArenaCenter.position = (AlphaPoint.position + BetaPoint.position) * .5f;
             Show(Overview);
             CharacterSelectCanvas.SetActive(true);
+            // Combat needs at least one character per team.
+            StartButton.interactable = false;
+            PlayerTeam.Changed += () => StartButton.interactable = PlayerTeam.Ids.Count > 0;
             StartButton.onClick.AddListener(() =>
             {
                 CharacterSelectCanvas.SetActive(false);
@@ -138,8 +146,24 @@ namespace Game.BattleScene
             yield return Fade(0);
         }
 
+        // The team whose unit acts first in combat turn 1 (highest SPD; ties go to Alpha).
+        static bool AlphaActsFirst(MasterData master, IReadOnlyList<int> alphaIds, int[] betaIds)
+        {
+            UnitDef[] Build(IReadOnlyList<int> ids)
+            {
+                var defs = new UnitDef[ids.Count];
+                for (var i = 0; i < defs.Length; i++) defs[i] = SampleUnits.Build(master, ids[i]);
+                return defs;
+            }
+            var battle = new Battle(Build(alphaIds), Build(betaIds), 1, new CombatBalance());
+            return battle.Units[battle.ActiveUnit].Side == Shared.Combat.Side.Player;
+        }
+
         IEnumerator Run()
         {
+            if (master == null) yield return BattleSceneController.LoadMaster(m => master = m);
+            bool alphaFirst = AlphaActsFirst(master, PlayerTeam.Ids, BotTeam.CharacterIds);
+
             foreach (var side in new[] { alpha, beta })
             {
                 side.Cm.transform.position = side.Home;
@@ -165,12 +189,11 @@ namespace Game.BattleScene
             BetaSplitOutput.gameObject.SetActive(true);
             yield return null;
             yield return Fade(0);
-            // Only the faster team's half pushes; ties go to Alpha.
-            bool alphaFaster = AlphaSpeed >= BetaSpeed;
-            yield return Push(alphaFaster ? AlphaSplitOutput : BetaSplitOutput, alphaFaster ? BetaSplitOutput : AlphaSplitOutput);
+            // Only the half of the team that acts first in combat pushes.
+            yield return Push(alphaFirst ? AlphaSplitOutput : BetaSplitOutput, alphaFirst ? BetaSplitOutput : AlphaSplitOutput);
 
             // Battle: the pushed team goes first, then the teams alternate.
-            var current = alphaFaster ? alpha : beta;
+            var current = alphaFirst ? alpha : beta;
             for (int turn = 1; turn <= BattleTurns; turn++)
             {
                 var other = current == alpha ? beta : alpha;

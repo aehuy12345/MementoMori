@@ -73,7 +73,7 @@ namespace Game.BattleScene
             return Array.ConvertAll(ids, id => SampleUnits.Build(master, id));
         }
 
-        static IEnumerator LoadMaster(Action<MasterData> done)
+        internal static IEnumerator LoadMaster(Action<MasterData> done)
         {
             var handle = Addressables.LoadAssetAsync<TextAsset>(MasterAddress);
             yield return handle;
