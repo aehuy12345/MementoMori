@@ -25,6 +25,8 @@ namespace Game.BattleScene
         public PlayerTeam PlayerTeam;
         public BotTeam BotTeam;
         [Header("Battle")]
+        [Tooltip("BattleCanvas: hiện trong battle, ẩn khi hết lượt thử.")]
+        public BattleCombatUI CombatUI;
         public CinemachineCamera AlphaSplit, BetaSplit;
         public Transform WitchActionAlpha, WitchActionBeta;
         [Tooltip("Đường trượt chỉnh tay: knot đầu đặt tại camera Split, knot cuối là chỗ camera dừng.")]
@@ -71,6 +73,7 @@ namespace Game.BattleScene
             PlaceAimPoints();
             Show(Overview);
             CharacterSelectCanvas.SetActive(true);
+            CombatUI.gameObject.SetActive(false);
             // Combat needs at least one character per team.
             StartButton.interactable = false;
             PlayerTeam.Changed += () => StartButton.interactable = PlayerTeam.Ids.Count > 0;
@@ -121,7 +124,7 @@ namespace Game.BattleScene
         IEnumerator Fade(float to, float seconds)
         {
             float from = black;
-            for (float t = 0; t < seconds; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < seconds; t += Time.deltaTime)
             { black = Mathf.Lerp(from, to, t / seconds); yield return null; }
             black = to;
         }
@@ -131,7 +134,7 @@ namespace Game.BattleScene
         {
             var dolly = cm.GetComponent<CinemachineSplineDolly>();
             float fadeStart = Mathf.Max(0, SplineSeconds - FadeSeconds);
-            for (float t = 0; t < SplineSeconds; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < SplineSeconds; t += Time.deltaTime)
             {
                 dolly.CameraPosition = Mathf.SmoothStep(0, 1, t / SplineSeconds);
                 if (t >= fadeStart) black = Mathf.Clamp01((t - fadeStart) / FadeSeconds);
@@ -205,15 +208,18 @@ namespace Game.BattleScene
 
             // Battle: the pushed team goes first, then the teams alternate.
             var current = alphaFirst ? alpha : beta;
+            CombatUI.gameObject.SetActive(true);
             for (int turn = 1; turn <= BattleTurns; turn++)
             {
                 var other = current == alpha ? beta : alpha;
                 if (turn > 1) yield return SwitchTo(current, other);
+                CombatUI.SetSkillsInteractable(current == alpha);
                 if (!current.Arrived) yield return Approach(current);
-                yield return new WaitForSecondsRealtime(TurnSeconds);
+                yield return new WaitForSeconds(TurnSeconds);
                 current = other;
             }
             yield return Fade(1);
+            CombatUI.gameObject.SetActive(false);
 
             AlphaSplitOutput.gameObject.SetActive(false);
             BetaSplitOutput.gameObject.SetActive(false);
@@ -242,7 +248,7 @@ namespace Game.BattleScene
         {
             side.Cm.Target.LookAtTarget = side.WitchAction;
             float blinkStart = Mathf.Max(0, ApproachSeconds - BlinkSeconds);
-            for (float t = 0; t < ApproachSeconds; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < ApproachSeconds; t += Time.deltaTime)
             {
                 side.Cm.transform.position = side.Path.EvaluatePosition(Mathf.SmoothStep(0, 1, t / ApproachSeconds));
                 if (t >= blinkStart) black = Mathf.Clamp01((t - blinkStart) / BlinkSeconds);
@@ -260,7 +266,7 @@ namespace Game.BattleScene
         {
             front.depth = 3; back.depth = 2;
             Rect from = front.rect;
-            for (float t = 0; t < PushSeconds; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < PushSeconds; t += Time.deltaTime)
             {
                 float f = Mathf.SmoothStep(0, 1, t / PushSeconds);
                 front.rect = new Rect(Mathf.Lerp(from.x, FullScreen.x, f), Mathf.Lerp(from.y, FullScreen.y, f),
@@ -269,7 +275,7 @@ namespace Game.BattleScene
             }
             front.rect = FullScreen;
             back.gameObject.SetActive(false);
-            yield return new WaitForSecondsRealtime(PushHoldSeconds);
+            yield return new WaitForSeconds(PushHoldSeconds);
         }
 
         // Black fade over the whole screen.
