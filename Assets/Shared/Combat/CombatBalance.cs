@@ -16,7 +16,7 @@ namespace Shared.Combat
         public int KDmgVar = 500;
         public int KDebuffMax = 3000;
 
-        public int EnergyMax = 10;
+        public int EnergyMax = 5;
         public int EnergyStart = 3;
         public int EnergyPerTurn = 2;
         public int EnergyPerNormalAttack = 1;

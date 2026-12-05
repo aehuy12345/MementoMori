@@ -27,11 +27,20 @@ namespace Game.BattleScene
 
         void Awake() => PlayerTeam.Changed += ShowAlpha;
 
-        void Start()
+        void Start() => Refresh();
+
+        /// <summary>Shows both teams again, every standee in its own colors (used when a battle starts).</summary>
+        public void Refresh()
         {
             ShowAlpha();
             Show(BetaPodiums, BotTeam.CharacterIds);
         }
+
+        /// <summary>A dead character's standee turns gray.</summary>
+        public void SetDead(bool alpha, int slot) =>
+            Standee(alpha ? AlphaPodiums : BetaPodiums, slot).color = DeadColor;
+
+        static readonly Color DeadColor = new Color(0.35f, 0.35f, 0.35f);
 
         void ShowAlpha() => Show(AlphaPodiums, PlayerTeam.Ids);
 
@@ -41,9 +50,14 @@ namespace Game.BattleScene
             {
                 var filled = i < ids.Count;
                 podiums[i].SetActive(filled);
-                if (filled) podiums[i].GetComponentInChildren<SpriteRenderer>(true).sprite = SpriteFor(ids[i]);
+                if (!filled) continue;
+                var standee = Standee(podiums, i);
+                standee.sprite = SpriteFor(ids[i]);
+                standee.color = Color.white;
             }
         }
+
+        static SpriteRenderer Standee(GameObject[] podiums, int slot) => podiums[slot].GetComponentInChildren<SpriteRenderer>(true);
 
         Sprite SpriteFor(int id)
         {

@@ -1,7 +1,10 @@
 using System.Collections;
 using System.Collections.Generic;
+using Game.AI;
+using Shared.AI;
 using Shared.Combat;
 using Shared.Data;
+using TMPro;
 using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.Splines;
@@ -24,8 +27,10 @@ namespace Game.BattleScene
         [Tooltip("Đội Alpha (người chơi chọn) và đội Beta (bot), dùng để tìm nhân vật đi đầu theo combat.")]
         public PlayerTeam PlayerTeam;
         public BotTeam BotTeam;
+        [Tooltip("Standee trên bục: chuyển xám khi nhân vật chết, về màu gốc khi vào trận mới.")]
+        public TeamStandees Standees;
         [Header("Battle")]
-        [Tooltip("BattleCanvas: hiện trong battle, ẩn khi hết lượt thử.")]
+        [Tooltip("UI Battle Combat: hiện trong battle, ẩn khi hết trận.")]
         public BattleCombatUI CombatUI;
         public CinemachineCamera AlphaSplit, BetaSplit;
         public Transform WitchActionAlpha, WitchActionBeta;
@@ -34,9 +39,16 @@ namespace Game.BattleScene
         [Min(.1f)] public float ApproachSeconds = 1.5f;
         [Tooltip("Fade đen nhanh ở cuối đường trượt, rồi mở ra ở knot cuối của spline.")]
         [Min(.05f)] public float BlinkSeconds = .15f;
-        [Min(.1f)] public float TurnSeconds = 3;
-        [Tooltip("Số lượt giả lập, xong thì quay về Overview.")]
-        [Min(1)] public int BattleTurns = 6;
+        [Tooltip("Thời gian dừng sau mỗi hành động để xem sát thương, tính sau khi camera đến nơi.")]
+        [Min(0)] public float ActionSeconds = 1;
+        [Tooltip("Khoảng cách giữa các số sát thương nổi trong cùng một hành động.")]
+        [Min(0)] public float EventSeconds = .15f;
+        [Header("Kết quả")]
+        [Tooltip("Canvas kết quả: hiện khi hết trận, bấm ResultButton thì về Overview.")]
+        public GameObject ResultCanvas;
+        public TMP_Text ResultLabel;
+        public Button ResultButton;
+        [Header("Thời gian camera")]
         [Min(.1f)] public float SplineSeconds = 3;
         [Min(.05f)] public float FadeSeconds = .35f;
         [Min(.1f)] public float PushSeconds = 1.4f;
@@ -45,6 +57,8 @@ namespace Game.BattleScene
         float black;
         Side alpha, beta;
         MasterData master;
+        AiProfileSet profiles;
+        bool resultClosed;
 
         static readonly Rect FullScreen = new Rect(0, 0, 1, 1);
 
@@ -74,6 +88,8 @@ namespace Game.BattleScene
             Show(Overview);
             CharacterSelectCanvas.SetActive(true);
             CombatUI.gameObject.SetActive(false);
+            ResultCanvas.SetActive(false);
+            ResultButton.onClick.AddListener(() => resultClosed = true);
             // Combat needs at least one character per team.
             StartButton.interactable = false;
             PlayerTeam.Changed += () => StartButton.interactable = PlayerTeam.Ids.Count > 0;
@@ -154,23 +170,42 @@ namespace Game.BattleScene
             yield return Fade(0);
         }
 
-        // The team whose unit acts first in combat turn 1 (highest SPD; ties go to Alpha).
-        static bool AlphaActsFirst(MasterData master, IReadOnlyList<int> alphaIds, int[] betaIds)
+        UnitDef[] BuildTeam(IReadOnlyList<int> ids)
         {
-            UnitDef[] Build(IReadOnlyList<int> ids)
+            var defs = new UnitDef[ids.Count];
+            for (var i = 0; i < defs.Length; i++) defs[i] = SampleUnits.Build(master, ids[i]);
+            return defs;
+        }
+
+        // Alpha is the player's side: its units come first in Battle.Units.
+        static bool IsAlpha(Battle battle, int unit) => battle.Units[unit].Side == Shared.Combat.Side.Player;
+
+        // Shows the combat events from index `from`, spacing out the floating numbers. A dead character's standee turns gray.
+        IEnumerator ShowEvents(Battle battle, int from)
+        {
+            int alphaCount = PlayerTeam.Ids.Count;
+            for (int i = from; i < battle.Events.Count; i++)
             {
-                var defs = new UnitDef[ids.Count];
-                for (var i = 0; i < defs.Length; i++) defs[i] = SampleUnits.Build(master, ids[i]);
-                return defs;
+                var e = battle.Events[i];
+                if (e.Type == BattleEventType.Died)
+                {
+                    bool isAlpha = IsAlpha(battle, e.Target);
+                    Standees.SetDead(isAlpha, isAlpha ? e.Target : e.Target - alphaCount);
+                }
+                else if (CombatUI.Show(e)) yield return new WaitForSeconds(EventSeconds);
             }
-            var battle = new Battle(Build(alphaIds), Build(betaIds), 1, new CombatBalance());
-            return battle.Units[battle.ActiveUnit].Side == Shared.Combat.Side.Player;
         }
 
         IEnumerator Run()
         {
             if (master == null) yield return BattleSceneController.LoadMaster(m => master = m);
-            bool alphaFirst = AlphaActsFirst(master, PlayerTeam.Ids, BotTeam.CharacterIds);
+            if (profiles == null) yield return AiProfileLoader.Load(p => profiles = p);
+            var balance = new CombatBalance();
+            var seed = (ulong)UnityEngine.Random.Range(1, int.MaxValue);
+            var battle = new Battle(BuildTeam(PlayerTeam.Ids), BuildTeam(BotTeam.CharacterIds), seed, balance);
+            // The team whose unit acts first in combat turn 1 (highest SPD; ties go to Alpha).
+            bool alphaFirst = IsAlpha(battle, battle.ActiveUnit);
+            Standees.Refresh();
             PlaceAimPoints();
 
             foreach (var side in new[] { alpha, beta })
@@ -206,20 +241,49 @@ namespace Game.BattleScene
             // Only the half of the team that acts first in combat pushes.
             yield return Push(alphaFirst ? AlphaSplitOutput : BetaSplitOutput, alphaFirst ? BetaSplitOutput : AlphaSplitOutput);
 
-            // Battle: the pushed team goes first, then the teams alternate.
+            // Battle: units act in combat order (SPD); the camera switches only when the acting team changes.
+            // Beta is the bot (Normal AI); Alpha uses the Auto AI (Strong) unless Auto is off.
+            var alphaAi = new BattleAi(balance, seed, profiles.Strong);
+            var betaAi = new BattleAi(balance, seed, profiles.Normal);
             var current = alphaFirst ? alpha : beta;
+            int shown = 0;
             CombatUI.gameObject.SetActive(true);
-            for (int turn = 1; turn <= BattleTurns; turn++)
+            CombatUI.Begin(battle);
+            while (battle.Result == BattleResult.None)
             {
-                var other = current == alpha ? beta : alpha;
-                if (turn > 1) yield return SwitchTo(current, other);
-                CombatUI.SetSkillsInteractable(current == alpha);
+                var next = IsAlpha(battle, battle.ActiveUnit) ? alpha : beta;
+                if (next != current) yield return SwitchTo(next, current);
+                current = next;
                 if (!current.Arrived) yield return Approach(current);
-                yield return new WaitForSeconds(TurnSeconds);
-                current = other;
+                yield return ShowEvents(battle, shown);
+                shown = battle.Events.Count;
+
+                BattleCommand command;
+                if (current == alpha && !CombatUI.Auto)
+                {
+                    CombatUI.AskCommand();
+                    yield return new WaitUntil(() => CombatUI.Auto || CombatUI.Chosen.HasValue);
+                    CombatUI.SetSkillsInteractable(false);
+                    command = CombatUI.Chosen ?? alphaAi.Choose(battle);
+                }
+                else command = (current == alpha ? alphaAi : betaAi).Choose(battle);
+
+                var error = battle.Submit(command);
+                if (error != CommandError.None)
+                    throw new System.InvalidOperationException($"Lệnh combat sai: {error}");
+                yield return ShowEvents(battle, shown);
+                shown = battle.Events.Count;
+                yield return new WaitForSeconds(ActionSeconds);
             }
-            yield return Fade(1);
+
+            // Result: shown over the battle until the player presses ResultButton.
             CombatUI.gameObject.SetActive(false);
+            ResultLabel.text = battle.Result == BattleResult.PlayerWin ? "THẮNG" : "THUA";
+            resultClosed = false;
+            ResultCanvas.SetActive(true);
+            yield return new WaitUntil(() => resultClosed);
+            ResultCanvas.SetActive(false);
+            yield return Fade(1);
 
             AlphaSplitOutput.gameObject.SetActive(false);
             BetaSplitOutput.gameObject.SetActive(false);
