@@ -254,7 +254,12 @@ namespace Game.BattleScene
                 var next = IsAlpha(battle, battle.ActiveUnit) ? alpha : beta;
                 if (next != current) yield return SwitchTo(next, current);
                 current = next;
-                if (!current.Arrived) yield return Approach(current);
+                if (!current.Arrived)
+                {
+                    yield return Approach(current);
+                    // Only the first team's camera slides; the other one waits at its spline end.
+                    PlaceAtEnd(current == alpha ? beta : alpha);
+                }
                 yield return ShowEvents(battle, shown);
                 shown = battle.Events.Count;
 
@@ -319,11 +324,18 @@ namespace Game.BattleScene
                 yield return null;
             }
             black = 1;
+            PlaceAtEnd(side);
+            yield return null;
+            yield return Fade(0, BlinkSeconds);
+        }
+
+        // Puts the camera at its spline's last knot, aiming at WitchAction, with no slide.
+        static void PlaceAtEnd(Side side)
+        {
+            side.Cm.Target.LookAtTarget = side.WitchAction;
             side.Cm.transform.position = side.Path.EvaluatePosition(1);
             side.Cm.PreviousStateIsValid = false;
             side.Arrived = true;
-            yield return null;
-            yield return Fade(0, BlinkSeconds);
         }
 
         IEnumerator Push(Camera front, Camera back)
