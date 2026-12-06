@@ -34,6 +34,8 @@ namespace Game.BattleScene
         public BattleCombatUI CombatUI;
         public CinemachineCamera AlphaSplit, BetaSplit;
         public Transform WitchActionAlpha, WitchActionBeta;
+        [Tooltip("Phù thủy hai phe (Map → WitchAlpha / WitchBeta): hiện khi phe đó tấn công, lúc đó đội hình của phe ẩn đi.")]
+        public GameObject WitchAlpha, WitchBeta;
         [Tooltip("Đường trượt chỉnh tay: knot đầu đặt tại camera Split, knot cuối là chỗ camera dừng.")]
         public SplineContainer AlphaActionSpline, BetaActionSpline;
         [Min(.1f)] public float ApproachSeconds = 1.5f;
@@ -67,23 +69,24 @@ namespace Game.BattleScene
         {
             public CinemachineCamera Cm;
             public Camera Output;
-            public Transform SplitAim, WitchAction;
+            public Transform SplitAim, WitchAction, Team;
+            public GameObject Witch;
             public SplineContainer Path;
             public Vector3 Home;
             public bool Arrived;
         }
 
-        static Side MakeSide(CinemachineCamera cm, Camera output, Transform splitAim, Transform witchAction, SplineContainer path) =>
+        static Side MakeSide(CinemachineCamera cm, Camera output, Transform splitAim, Transform witchAction, Transform team, GameObject witch, SplineContainer path) =>
             new Side
             {
-                Cm = cm, Output = output, SplitAim = splitAim, WitchAction = witchAction, Path = path,
+                Cm = cm, Output = output, SplitAim = splitAim, WitchAction = witchAction, Team = team, Witch = witch, Path = path,
                 Home = cm.transform.position,
             };
 
         void Awake()
         {
-            alpha = MakeSide(AlphaSplit, AlphaSplitOutput, AlphaPoint, WitchActionAlpha, AlphaActionSpline);
-            beta = MakeSide(BetaSplit, BetaSplitOutput, BetaPoint, WitchActionBeta, BetaActionSpline);
+            alpha = MakeSide(AlphaSplit, AlphaSplitOutput, AlphaPoint, WitchActionAlpha, AlphaTeam, WitchAlpha, AlphaActionSpline);
+            beta = MakeSide(BetaSplit, BetaSplitOutput, BetaPoint, WitchActionBeta, BetaTeam, WitchBeta, BetaActionSpline);
             PlaceAimPoints();
             Show(Overview);
             CharacterSelectCanvas.SetActive(true);
@@ -252,14 +255,16 @@ namespace Game.BattleScene
             while (battle.Result == BattleResult.None)
             {
                 var next = IsAlpha(battle, battle.ActiveUnit) ? alpha : beta;
-                if (next != current) yield return SwitchTo(next, current);
+                if (next != current) yield return SwitchTo(next, current, battle);
                 current = next;
                 if (!current.Arrived)
                 {
-                    yield return Approach(current);
+                    yield return Approach(current, battle);
                     // Only the first team's camera slides; the other one waits at its spline end.
                     PlaceAtEnd(current == alpha ? beta : alpha);
                 }
+                // Same team, next character: only the witch standee's sprite changes.
+                ShowActor(battle);
                 yield return ShowEvents(battle, shown);
                 shown = battle.Events.Count;
 
@@ -290,6 +295,7 @@ namespace Game.BattleScene
             ResultCanvas.SetActive(false);
             yield return Fade(1);
 
+            HideActors();
             AlphaSplitOutput.gameObject.SetActive(false);
             BetaSplitOutput.gameObject.SetActive(false);
             Overview.PreviousStateIsValid = false;
@@ -298,10 +304,36 @@ namespace Game.BattleScene
             CharacterSelectCanvas.SetActive(true);
         }
 
-        // Fades to black, swaps to the next team's output at full screen, fades back in.
-        IEnumerator SwitchTo(Side next, Side previous)
+        // The acting team's witch shows the acting character on its standee and its podiums (CompBattle → Alpha / Beta) hide.
+        // The other team is back on its podiums with its witch hidden.
+        void ShowActor(Battle battle)
+        {
+            bool isAlpha = IsAlpha(battle, battle.ActiveUnit);
+            int slot = isAlpha ? battle.ActiveUnit : battle.ActiveUnit - PlayerTeam.Ids.Count;
+            var actor = isAlpha ? alpha : beta;
+            actor.Witch.GetComponentInChildren<SpriteRenderer>(true).sprite = Standees.SpriteOf(isAlpha, slot);
+            foreach (var side in new[] { alpha, beta })
+            {
+                side.Witch.SetActive(side == actor);
+                side.Team.gameObject.SetActive(side != actor);
+            }
+        }
+
+        // End of battle: both teams back on their podiums, both witches hidden.
+        void HideActors()
+        {
+            foreach (var side in new[] { alpha, beta })
+            {
+                side.Witch.SetActive(false);
+                side.Team.gameObject.SetActive(true);
+            }
+        }
+
+        // Fades to black, swaps to the next team's output at full screen and shows its witch, fades back in.
+        IEnumerator SwitchTo(Side next, Side previous, Battle battle)
         {
             yield return Fade(1);
+            ShowActor(battle);
             previous.Output.gameObject.SetActive(false);
             next.Output.rect = FullScreen;
             next.Output.depth = 3;
@@ -312,8 +344,9 @@ namespace Game.BattleScene
         }
 
         // First turn of a team: slides along the team's hand-made spline, aiming at WitchAction.
-        // A quick black blink covers the last BlinkSeconds of the slide, then opens at the spline's end.
-        IEnumerator Approach(Side side)
+        // A quick black blink covers the last BlinkSeconds of the slide, then opens at the spline's end
+        // with the team's witch shown and its podiums hidden (swapped under black).
+        IEnumerator Approach(Side side, Battle battle)
         {
             side.Cm.Target.LookAtTarget = side.WitchAction;
             float blinkStart = Mathf.Max(0, ApproachSeconds - BlinkSeconds);
@@ -325,6 +358,7 @@ namespace Game.BattleScene
             }
             black = 1;
             PlaceAtEnd(side);
+            ShowActor(battle);
             yield return null;
             yield return Fade(0, BlinkSeconds);
         }

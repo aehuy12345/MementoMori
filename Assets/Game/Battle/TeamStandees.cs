@@ -42,6 +42,10 @@ namespace Game.BattleScene
 
         static readonly Color DeadColor = new Color(0.35f, 0.35f, 0.35f);
 
+        /// <summary>Sprite of the character in a team slot (used by the witch standee).</summary>
+        public Sprite SpriteOf(bool alpha, int slot) =>
+            SpriteFor(alpha ? PlayerTeam.Ids[slot] : BotTeam.CharacterIds[slot]);
+
         void ShowAlpha() => Show(AlphaPodiums, PlayerTeam.Ids);
 
         void Show(GameObject[] podiums, IReadOnlyList<int> ids)

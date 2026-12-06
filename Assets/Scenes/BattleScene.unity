@@ -1150,6 +1150,11 @@ Material:
     - _UnderlayColor: {r: 0, g: 0, b: 0, a: 0.5}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
+--- !u!1 &148853207 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 28fe2288e6965e041be3ebfb64d5aa4a, type: 3}
+  m_PrefabInstance: {fileID: 1523426714}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &162695302
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1270,15 +1275,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0.0004171564
+      value: 0.0004
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.0009135659
+      value: -0.0012
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.027009917
+      value: 0.0268
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalRotation.w
@@ -4388,6 +4393,8 @@ MonoBehaviour:
   BetaSplit: {fileID: 1009375536}
   WitchActionAlpha: {fileID: 2141934069}
   WitchActionBeta: {fileID: 1282755386}
+  WitchAlpha: {fileID: 1863499402}
+  WitchBeta: {fileID: 148853207}
   AlphaActionSpline: {fileID: 1700000002}
   BetaActionSpline: {fileID: 1700000012}
   ApproachSeconds: 1.5
@@ -7676,7 +7683,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -10418,7 +10425,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -10691,7 +10698,7 @@ Canvas:
   m_SortingBucketNormalizedSize: 0
   m_VertexColorAlwaysGammaSpace: 0
   m_UseReflectionProbes: 0
-  m_AdditionalShaderChannelsFlag: 0
+  m_AdditionalShaderChannelsFlag: 25
   m_UpdateRectTransformForStandalone: 0
   m_SortingLayerID: 0
   m_SortingOrder: 10
@@ -11490,6 +11497,11 @@ Transform:
   - {fileID: 1101214207}
   m_Father: {fileID: 1854783898}
   m_LocalEulerAnglesHint: {x: 0, y: 133.239, z: 0}
+--- !u!1 &1863499402 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 28fe2288e6965e041be3ebfb64d5aa4a, type: 3}
+  m_PrefabInstance: {fileID: 974544480}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1867582780
 GameObject:
   m_ObjectHideFlags: 0
@@ -12880,15 +12892,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.0032557992
+      value: 0.00055206736
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.00059602736
+      value: -0.002501494
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.030966662
+      value: 0.029833328
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalRotation.w
@@ -12896,7 +12908,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalRotation.x
-      value: 0.017202215
+      value: 0.0172022
       objectReference: {fileID: 0}
     - target: {fileID: 4400000000000000002, guid: 9b0fed1e0aa9d2f42969d64919258990, type: 3}
       propertyPath: m_LocalRotation.y
