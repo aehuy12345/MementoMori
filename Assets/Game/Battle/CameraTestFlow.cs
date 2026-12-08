@@ -38,6 +38,8 @@ namespace Game.BattleScene
         public GameObject WitchAlpha, WitchBeta;
         [Tooltip("Đường trượt chỉnh tay: knot đầu đặt tại camera Split, knot cuối là chỗ camera dừng.")]
         public SplineContainer AlphaActionSpline, BetaActionSpline;
+        [Tooltip("Khi Alpha đánh vào địch: chớp đen rồi mở ra tại đây, nhìn về BetaPoint.")]
+        public Transform AlphaActionPoint;
         [Min(.1f)] public float ApproachSeconds = 1.5f;
         [Tooltip("Fade đen nhanh ở cuối đường trượt, rồi mở ra ở knot cuối của spline.")]
         [Min(.05f)] public float BlinkSeconds = .15f;
@@ -74,6 +76,7 @@ namespace Game.BattleScene
             public SplineContainer Path;
             public Vector3 Home;
             public bool Arrived;
+            public bool AtAction; // at the action point looking at the enemy, instead of the spline end looking at its witch
         }
 
         static Side MakeSide(CinemachineCamera cm, Camera output, Transform splitAim, Transform witchAction, Transform team, GameObject witch, SplineContainer path) =>
@@ -216,6 +219,7 @@ namespace Game.BattleScene
                 side.Cm.transform.position = side.Home;
                 side.Cm.Target.LookAtTarget = side.SplitAim;
                 side.Arrived = false;
+                side.AtAction = false;
             }
 
             Intro.GetComponent<CinemachineSplineDolly>().CameraPosition = 0;
@@ -263,6 +267,8 @@ namespace Game.BattleScene
                     // Only the first team's camera slides; the other one waits at its spline end.
                     PlaceAtEnd(current == alpha ? beta : alpha);
                 }
+                // Until a target is being picked, the camera looks at the acting team's witch.
+                if (current.AtAction) yield return BlinkHome(current);
                 // Same team, next character: only the witch standee's sprite changes.
                 ShowActor(battle);
                 yield return ShowEvents(battle, shown);
@@ -272,7 +278,13 @@ namespace Game.BattleScene
                 if (current == alpha && !CombatUI.Auto)
                 {
                     CombatUI.AskCommand();
-                    yield return new WaitUntil(() => CombatUI.Auto || CombatUI.Chosen.HasValue);
+                    // BetaTeam shown: the camera blinks to look at the enemy; hidden again (buff picked): back to the witch.
+                    while (!CombatUI.Auto && !CombatUI.Chosen.HasValue)
+                    {
+                        if (CombatUI.SelectingTarget != alpha.AtAction)
+                            yield return CombatUI.SelectingTarget ? BlinkTo(alpha, AlphaActionPoint, BetaPoint) : BlinkHome(alpha);
+                        yield return null;
+                    }
                     CombatUI.SetSkillsInteractable(false);
                     command = CombatUI.Chosen ?? alphaAi.Choose(battle);
                 }
@@ -281,6 +293,8 @@ namespace Game.BattleScene
                 var error = battle.Submit(command);
                 if (error != CommandError.None)
                     throw new System.InvalidOperationException($"Lệnh combat sai: {error}");
+                if (current == alpha && HitsEnemy(battle, shown) != alpha.AtAction)
+                    yield return alpha.AtAction ? BlinkHome(alpha) : BlinkTo(alpha, AlphaActionPoint, BetaPoint);
                 yield return ShowEvents(battle, shown);
                 shown = battle.Events.Count;
                 yield return new WaitForSeconds(ActionSeconds);
@@ -334,6 +348,8 @@ namespace Game.BattleScene
         {
             yield return Fade(1);
             ShowActor(battle);
+            // Back on the witch under this black, so the turn does not blink again.
+            if (next.AtAction) PlaceAtEnd(next);
             previous.Output.gameObject.SetActive(false);
             next.Output.rect = FullScreen;
             next.Output.depth = 3;
@@ -370,6 +386,40 @@ namespace Game.BattleScene
             side.Cm.transform.position = side.Path.EvaluatePosition(1);
             side.Cm.PreviousStateIsValid = false;
             side.Arrived = true;
+            side.AtAction = false;
+        }
+
+        // True when the command's events (from index `from`) hit or miss a unit of the other team.
+        static bool HitsEnemy(Battle battle, int from)
+        {
+            for (int i = from; i < battle.Events.Count; i++)
+            {
+                var e = battle.Events[i];
+                if ((e.Type == BattleEventType.Damaged || e.Type == BattleEventType.Missed)
+                    && IsAlpha(battle, e.Unit) != IsAlpha(battle, e.Target)) return true;
+            }
+            return false;
+        }
+
+        // Quick black blink, then opens at `point` aiming at `aim`. The camera stays there until BlinkHome.
+        IEnumerator BlinkTo(Side side, Transform point, Transform aim)
+        {
+            yield return Fade(1, BlinkSeconds);
+            side.Cm.transform.position = point.position;
+            side.Cm.Target.LookAtTarget = aim;
+            side.Cm.PreviousStateIsValid = false;
+            side.AtAction = true;
+            yield return null;
+            yield return Fade(0, BlinkSeconds);
+        }
+
+        // Quick black blink back to the spline end, aiming at the team's witch.
+        IEnumerator BlinkHome(Side side)
+        {
+            yield return Fade(1, BlinkSeconds);
+            PlaceAtEnd(side);
+            yield return null;
+            yield return Fade(0, BlinkSeconds);
         }
 
         IEnumerator Push(Camera front, Camera back)

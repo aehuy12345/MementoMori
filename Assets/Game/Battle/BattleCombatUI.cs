@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 namespace Game.BattleScene
 {
-    /// <summary>UI Battle Combat: attack + 2 skill buttons (only usable on Alpha's turn with Auto off), team HP bars, turn and energy, and a hamburger menu that drops down x1/x2 speed, settings and auto.</summary>
+    /// <summary>UI Battle Combat: attack + 2 skill buttons (only usable on Alpha's turn with Auto off) that pick the action, a target pick in BetaTeam and an Attack button that performs it, team HP bars, turn and energy, and a hamburger menu that drops down x1/x2 speed, settings and auto.</summary>
     public sealed class BattleCombatUI : MonoBehaviour
     {
         public Button AttackButton, Skill1Button, Skill2Button;
@@ -23,6 +23,15 @@ namespace Game.BattleScene
         public TMP_Text TurnCount;
         [Tooltip("Thanh năng lượng của đội Alpha / Beta (EnegybarAlpha, EnegybarBeta).")]
         public TeamEnergyBar AlphaEnergyBar, BetaEnergyBar;
+        [Header("Chọn mục tiêu")]
+        [Tooltip("2TeamsInfo: ẩn khi người chơi đang chọn đòn.")]
+        public GameObject TeamsInfo;
+        [Tooltip("BetaTeam: danh sách mục tiêu, hiện khi đòn đánh vào địch.")]
+        public GameObject BetaTeamPanel;
+        [Tooltip("witchCombatInfo trong BetaTeam, mỗi cái cần component Button. Thứ tự = thứ tự nhân vật đội Beta.")]
+        public Button[] BetaTargets;
+        [Tooltip("Nút Attack ngoài SkillBar: xám cho tới khi chọn mục tiêu, bấm thì thực hiện đòn.")]
+        public Button ConfirmAttackButton;
 
         static readonly Color DamageColor = new Color(1f, 0.25f, 0.25f);
         static readonly Color BleedColor = new Color(0.6f, 0.05f, 0.1f);
@@ -32,9 +41,14 @@ namespace Game.BattleScene
 
         Battle battle;
         long[] hp; // HP per unit as of the last event shown, so the bars follow the events and not the final state
+        ActionType? pending; // action picked in SkillBar, waiting for ConfirmAttackButton
+        int target = -1;     // enemy unit index picked in BetaTeam
 
         /// <summary>True while Auto is on: the AI picks Alpha's actions.</summary>
         public bool Auto { get; private set; }
+
+        /// <summary>True while BetaTeam (the target pick) is shown.</summary>
+        public bool SelectingTarget => BetaTeamPanel.activeSelf;
 
         /// <summary>The command the player picked with the buttons, null until one is pressed.</summary>
         public BattleCommand? Chosen { get; private set; }
@@ -44,6 +58,13 @@ namespace Game.BattleScene
             AttackButton.onClick.AddListener(() => Choose(ActionType.NormalAttack));
             Skill1Button.onClick.AddListener(() => Choose(ActionType.Skill1));
             Skill2Button.onClick.AddListener(() => Choose(ActionType.Skill2));
+            for (int i = 0; i < BetaTargets.Length; i++)
+            {
+                int slot = i;
+                BetaTargets[i].onClick.AddListener(() => SelectTarget(slot));
+            }
+            ConfirmAttackButton.onClick.AddListener(Confirm);
+            CloseSelection();
             SettingButton.onClick.AddListener(() => Debug.Log("[BattleCombatUI] Cài đặt"));
             MenuButton.onClick.AddListener(() => MenuDropdown.SetActive(!MenuDropdown.activeSelf));
             MenuDropdown.SetActive(false);
@@ -66,6 +87,7 @@ namespace Game.BattleScene
             AlphaEnergyBar.SetEnergy(battle.Energy(Side.Player));
             BetaEnergyBar.SetEnergy(battle.Energy(Side.Enemy));
             SetSkillsInteractable(false);
+            CloseSelection();
         }
 
         /// <summary>Alpha's turn with Auto off: unlocks the actions the active unit can use and waits for a press (see Chosen).</summary>
@@ -77,13 +99,74 @@ namespace Game.BattleScene
             Skill2Button.interactable = battle.Validate(Command(ActionType.Skill2)) == CommandError.None;
         }
 
+        // SkillBar press: only picks the action. 2TeamsInfo hides, ConfirmAttackButton shows; an action on the enemy
+        // also shows BetaTeam and keeps ConfirmAttackButton gray until a target is picked. Pressing another action switches.
         void Choose(ActionType action)
         {
-            Chosen = Command(action);
-            SetSkillsInteractable(false);
+            pending = action;
+            bool enemy = AimsAtEnemy(action);
+            if (!enemy) target = -1;
+            TeamsInfo.SetActive(false);
+            BetaTeamPanel.SetActive(enemy);
+            if (enemy) RefreshTargets();
+            ConfirmAttackButton.gameObject.SetActive(true);
+            ConfirmAttackButton.interactable = !enemy || target >= 0;
         }
 
-        // Until target selection exists, single-target actions hit the living enemy with the least HP.
+        // Slot i = Beta's i-th unit. Slots past the team size hide; dead units can't be picked.
+        void RefreshTargets()
+        {
+            int first = FirstBetaUnit();
+            for (int i = 0; i < BetaTargets.Length; i++)
+            {
+                int unit = first + i;
+                bool exists = unit < battle.Units.Count;
+                BetaTargets[i].gameObject.SetActive(exists);
+                BetaTargets[i].interactable = exists && battle.Units[unit].IsAlive;
+            }
+        }
+
+        void SelectTarget(int slot)
+        {
+            target = FirstBetaUnit() + slot;
+            ConfirmAttackButton.interactable = true;
+        }
+
+        void Confirm()
+        {
+            var command = Command(pending.Value);
+            Chosen = AimsAtEnemy(pending.Value) ? new BattleCommand(command.Actor, command.Action, target) : command;
+            SetSkillsInteractable(false);
+            CloseSelection();
+        }
+
+        // Back to the normal bar: 2TeamsInfo shown, BetaTeam and ConfirmAttackButton hidden.
+        void CloseSelection()
+        {
+            pending = null;
+            target = -1;
+            TeamsInfo.SetActive(true);
+            BetaTeamPanel.SetActive(false);
+            ConfirmAttackButton.gameObject.SetActive(false);
+        }
+
+        // Alpha's units come first in Battle.Units, Beta's follow.
+        int FirstBetaUnit()
+        {
+            int count = 0;
+            foreach (var unit in battle.Units) if (unit.Side == Side.Player) count++;
+            return count;
+        }
+
+        // A normal attack, or a skill whose target is not NoEnemy.
+        bool AimsAtEnemy(ActionType action)
+        {
+            if (action == ActionType.NormalAttack) return true;
+            var def = battle.Units[battle.ActiveUnit].Def;
+            return (action == ActionType.Skill1 ? def.Skill1 : def.Skill2).Target != TargetKind.NoEnemy;
+        }
+
+        // Default target (the living enemy with the least HP), used to check the action and for actions without a picked target.
         BattleCommand Command(ActionType action)
         {
             var actor = battle.Units[battle.ActiveUnit];
@@ -163,7 +246,11 @@ namespace Game.BattleScene
             Auto = on;
             AutoLabel.text = on ? "Auto: Bật" : "Auto: Tắt";
             // Auto takes over the turn the player is picking for.
-            if (on) SetSkillsInteractable(false);
+            if (on)
+            {
+                SetSkillsInteractable(false);
+                CloseSelection();
+            }
         }
 
         public void SetSkillsInteractable(bool interactable)
