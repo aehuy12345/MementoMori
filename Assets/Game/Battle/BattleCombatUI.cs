@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using Shared.Combat;
 using TMPro;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 
@@ -60,6 +62,9 @@ namespace Game.BattleScene
         // picked (kept through the action) and the Alpha units hit by Beta's action.
         int actor = -1, picked = -1;
         readonly HashSet<int> hits = new HashSet<int>();
+        int iconUnit = -1; // Alpha unit whose skill icons the buttons show
+        const string SkillIconFolder = "AbilityWitch"; // Addressable address of Assets/Assets/AbilityWitch
+        readonly Dictionary<int, AsyncOperationHandle<Sprite>> skillIcons = new Dictionary<int, AsyncOperationHandle<Sprite>>(); // by skill id, kept until OnDestroy
 
         /// <summary>True while Auto is on: the AI picks Alpha's actions.</summary>
         public bool Auto { get; private set; }
@@ -75,6 +80,9 @@ namespace Game.BattleScene
             AttackButton.onClick.AddListener(() => Choose(ActionType.NormalAttack));
             Skill1Button.onClick.AddListener(() => Choose(ActionType.Skill1));
             Skill2Button.onClick.AddListener(() => Choose(ActionType.Skill2));
+            // The skill buttons show their icon as is: white so the Image color doesn't tint it.
+            Skill1Button.image.color = Color.white;
+            Skill2Button.image.color = Color.white;
             for (int i = 0; i < BetaTargets.Length; i++)
             {
                 int slot = i;
@@ -113,6 +121,9 @@ namespace Game.BattleScene
             hits.Clear();
             foreach (var bar in AlphaUnitBars) bar.transform.parent.localScale = Vector3.one;
             foreach (var bar in BetaUnitBars) bar.transform.parent.localScale = Vector3.one;
+            // Until Alpha's first turn the skill buttons show its first unit's icons.
+            foreach (var unit in battle.Units)
+                if (unit.Side == Side.Player) { ShowSkillIcons(unit.Index); break; }
             CloseSelection();
         }
 
@@ -138,6 +149,35 @@ namespace Game.BattleScene
             actor = unit;
             picked = -1;
             hits.Clear();
+            if (battle.Units[unit].Side == Side.Player) ShowSkillIcons(unit);
+        }
+
+        // Address of a skill icon in the Addressable folder Assets/Assets/AbilityWitch: skill id = character id * 1000 + n.
+        static string SkillIconAddress(int skillId) => $"{SkillIconFolder}/CHR_{skillId / 1000:D6}/CSK_{skillId:D9}.png";
+
+        // Skill1Button / Skill2Button show the icons of the Alpha unit whose turn it is (kept through Beta's turns).
+        void ShowSkillIcons(int unit)
+        {
+            iconUnit = unit;
+            var def = battle.Units[unit].Def;
+            ShowSkillIcon(Skill1Button, def.Skill1.Id, unit);
+            ShowSkillIcon(Skill2Button, def.Skill2.Id, unit);
+        }
+
+        void ShowSkillIcon(Button button, int skillId, int unit)
+        {
+            if (!skillIcons.TryGetValue(skillId, out var handle))
+            {
+                var address = SkillIconAddress(skillId);
+                handle = Addressables.LoadAssetAsync<Sprite>(address);
+                skillIcons[skillId] = handle;
+                handle.Completed += h =>
+                {
+                    if (h.Status != AsyncOperationStatus.Succeeded) Debug.LogWarning($"Không nạp được icon kĩ năng {address}.", this);
+                };
+            }
+            if (handle.IsDone) button.image.sprite = handle.Result;
+            else handle.Completed += h => { if (iconUnit == unit) button.image.sprite = h.Result; };
         }
 
         /// <summary>Beta's action was submitted: the Alpha units it hits (events from index `from`) grow before the HP drops.
@@ -385,6 +425,11 @@ namespace Game.BattleScene
             Skill2Button.interactable = interactable;
         }
 
-        void OnDestroy() => Time.timeScale = 1;
+        void OnDestroy()
+        {
+            Time.timeScale = 1;
+            foreach (var handle in skillIcons.Values)
+                if (handle.IsValid()) handle.Release();
+        }
     }
 }
