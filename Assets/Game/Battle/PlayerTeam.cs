@@ -35,6 +35,9 @@ namespace Game.BattleScene
         /// <summary>Character ids in slot order.</summary>
         public IReadOnlyList<int> Ids => ids;
 
+        /// <summary>Icons (from IconWitch) in slot order, same order as Ids.</summary>
+        public IReadOnlyList<Sprite> Icons => icons;
+
         /// <summary>Puts the character in the first empty slot; does nothing when the team is full.</summary>
         public void Add(int id, Sprite icon)
         {

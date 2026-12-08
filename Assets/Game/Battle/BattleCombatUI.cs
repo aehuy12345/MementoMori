@@ -1,11 +1,17 @@
+using System.Collections.Generic;
 using Shared.Combat;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 
 namespace Game.BattleScene
 {
-    /// <summary>UI Battle Combat: attack + 2 skill buttons (only usable on Alpha's turn with Auto off) that pick the action, a target pick in BetaTeam and an Attack button that performs it, team HP bars, turn and energy, and a hamburger menu that drops down x1/x2 speed, settings and auto.</summary>
+    /// <summary>Where Alpha's camera looks: Home = spline end on the witch, Enemy = AlphaActionPoint on BetaPoint,
+    /// SelfBuff / TeamBuff = BetaActionPoint on AlphaPoint (witch alone / podium formation alone).</summary>
+    public enum Shot { Home, Enemy, SelfBuff, TeamBuff }
+
+    /// <summary>UI Battle Combat: attack + 2 skill buttons (only usable on Alpha's turn with Auto off) that pick the action, a target pick in BetaTeam and a Confirm button that performs it, character HP bars, turn and energy, and a hamburger menu that drops down x1/x2 speed, settings and auto.</summary>
     public sealed class BattleCombatUI : MonoBehaviour
     {
         public Button AttackButton, Skill1Button, Skill2Button;
@@ -17,21 +23,25 @@ namespace Game.BattleScene
         public TMP_Text SpeedLabel;
         [Tooltip("Text (TMP) trong AutoButton, hiện Auto: Tắt / Auto: Bật.")]
         public TMP_Text AutoLabel;
-        [Tooltip("Thanh máu chung của đội Alpha / Beta (HpbarAlpha, HpbarBeta).")]
-        public TeamHpBar AlphaHpBar, BetaHpBar;
-        [Tooltip("TurnCount trong Turn: số TURN của combat.")]
+        [Tooltip("TurnCount trong Action Info/Turn: số TURN của combat.")]
         public TMP_Text TurnCount;
-        [Tooltip("Thanh năng lượng của đội Alpha / Beta (EnegybarAlpha, EnegybarBeta).")]
+        [Tooltip("Thanh năng lượng của đội Alpha / Beta (EnegybarAlpha, EnegybarBeta trong Action Info).")]
         public TeamEnergyBar AlphaEnergyBar, BetaEnergyBar;
+        [Tooltip("5 Image CharacterIMG trong AlphaTeam / BetaTeam, theo thứ tự ô. Nhận icon IconWitch của đội lúc vào trận.")]
+        public Image[] AlphaIcons, BetaIcons;
+        [Tooltip("5 HpBar (có TeamHpBar) trong witchCombatInfo của AlphaTeam / BetaTeam, theo thứ tự ô: máu riêng từng nhân vật.")]
+        public TeamHpBar[] AlphaUnitBars, BetaUnitBars;
+        [Tooltip("Text (TMP) mẫu cho số nổi, để ẩn. Mỗi số nổi là một bản sao đặt vào HpBar của nhân vật bị ảnh hưởng.")]
+        public TMP_Text FloatTemplate;
         [Header("Chọn mục tiêu")]
-        [Tooltip("2TeamsInfo: ẩn khi người chơi đang chọn đòn.")]
-        public GameObject TeamsInfo;
-        [Tooltip("BetaTeam: danh sách mục tiêu, hiện khi đòn đánh vào địch.")]
-        public GameObject BetaTeamPanel;
+        [Tooltip("AlphaTeam: hiện mọi lúc, trừ khi camera Alpha nhìn BetaPoint để chọn mục tiêu.")]
+        [FormerlySerializedAs("IdlePlayer")] public GameObject AlphaTeam;
+        [Tooltip("BetaTeam: chỉ hiện khi camera Alpha nhìn BetaPoint để chọn mục tiêu.")]
+        [FormerlySerializedAs("AttackEnemy")] public GameObject BetaTeam;
         [Tooltip("witchCombatInfo trong BetaTeam, mỗi cái cần component Button. Thứ tự = thứ tự nhân vật đội Beta.")]
         public Button[] BetaTargets;
-        [Tooltip("Nút Attack ngoài SkillBar: xám cho tới khi chọn mục tiêu, bấm thì thực hiện đòn.")]
-        public Button ConfirmAttackButton;
+        [Tooltip("ConfirmButton: mặc định ẩn, hiện khi camera tới góc của đòn đang chọn. Đòn đánh địch: xám cho tới khi chọn mục tiêu.")]
+        public Button ConfirmButton;
 
         static readonly Color DamageColor = new Color(1f, 0.25f, 0.25f);
         static readonly Color BleedColor = new Color(0.6f, 0.05f, 0.1f);
@@ -41,14 +51,14 @@ namespace Game.BattleScene
 
         Battle battle;
         long[] hp; // HP per unit as of the last event shown, so the bars follow the events and not the final state
-        ActionType? pending; // action picked in SkillBar, waiting for ConfirmAttackButton
+        ActionType? pending; // action picked in SkillBar, waiting for ConfirmButton
         int target = -1;     // enemy unit index picked in BetaTeam
 
         /// <summary>True while Auto is on: the AI picks Alpha's actions.</summary>
         public bool Auto { get; private set; }
 
-        /// <summary>True while BetaTeam (the target pick) is shown.</summary>
-        public bool SelectingTarget => BetaTeamPanel.activeSelf;
+        /// <summary>The camera shot the picked (not yet confirmed) action wants, null when nothing is picked.</summary>
+        public Shot? Picking => pending.HasValue ? ShotOf(battle, battle.ActiveUnit, pending.Value) : null;
 
         /// <summary>The command the player picked with the buttons, null until one is pressed.</summary>
         public BattleCommand? Chosen { get; private set; }
@@ -63,7 +73,7 @@ namespace Game.BattleScene
                 int slot = i;
                 BetaTargets[i].onClick.AddListener(() => SelectTarget(slot));
             }
-            ConfirmAttackButton.onClick.AddListener(Confirm);
+            ConfirmButton.onClick.AddListener(Confirm);
             CloseSelection();
             SettingButton.onClick.AddListener(() => Debug.Log("[BattleCombatUI] Cài đặt"));
             MenuButton.onClick.AddListener(() => MenuDropdown.SetActive(!MenuDropdown.activeSelf));
@@ -71,23 +81,38 @@ namespace Game.BattleScene
             SpeedButton.onClick.AddListener(() => SetSpeed(Time.timeScale > 1 ? 1 : 2));
             SetSpeed(Time.timeScale > 1 ? 2 : 1);
             AutoButton.onClick.AddListener(() => SetAuto(!Auto));
-            // Auto is on by default until target selection exists.
-            SetAuto(true);
+            // Auto is off by default: the player picks Alpha's actions.
+            SetAuto(false);
         }
 
-        /// <summary>New battle: full HP bars, starting turn and energy, buttons locked.</summary>
-        public void Begin(Battle battle)
+        /// <summary>New battle: team icons, full HP bars, starting turn and energy, buttons locked.</summary>
+        public void Begin(Battle battle, IReadOnlyList<Sprite> alphaIcons, IReadOnlyList<Sprite> betaIcons)
         {
             this.battle = battle;
+            SetIcons(AlphaIcons, alphaIcons);
+            SetIcons(BetaIcons, betaIcons);
             hp = new long[battle.Units.Count];
-            foreach (var unit in battle.Units) hp[unit.Index] = unit.Hp;
-            RefreshBar(Side.Player);
-            RefreshBar(Side.Enemy);
+            foreach (var unit in battle.Units)
+            {
+                hp[unit.Index] = unit.Hp;
+                RefreshUnitBar(unit.Index);
+            }
             TurnCount.text = battle.Turn.ToString();
             AlphaEnergyBar.SetEnergy(battle.Energy(Side.Player));
             BetaEnergyBar.SetEnergy(battle.Energy(Side.Enemy));
             SetSkillsInteractable(false);
             CloseSelection();
+        }
+
+        /// <summary>Called under black when Alpha's camera changes shot. BetaTeam shows while an enemy action waits for
+        /// its target and the camera looks at BetaPoint, AlphaTeam otherwise; ConfirmButton shows while the picked action waits at its shot.</summary>
+        public void ShowPanels(Shot camera)
+        {
+            var picking = Picking;
+            bool enemy = picking == Shot.Enemy && camera == Shot.Enemy;
+            BetaTeam.SetActive(enemy);
+            AlphaTeam.SetActive(!enemy);
+            ConfirmButton.gameObject.SetActive(picking.HasValue && picking == camera);
         }
 
         /// <summary>Alpha's turn with Auto off: unlocks the actions the active unit can use and waits for a press (see Chosen).</summary>
@@ -99,18 +124,27 @@ namespace Game.BattleScene
             Skill2Button.interactable = battle.Validate(Command(ActionType.Skill2)) == CommandError.None;
         }
 
-        // SkillBar press: only picks the action. 2TeamsInfo hides, ConfirmAttackButton shows; an action on the enemy
-        // also shows BetaTeam and keeps ConfirmAttackButton gray until a target is picked. Pressing another action switches.
+        // SkillBar press: only picks the action, the camera then blinks to its shot and calls ShowPanels.
+        // An action on the enemy keeps ConfirmButton gray until a target is picked. Pressing another action switches.
         void Choose(ActionType action)
         {
             pending = action;
-            bool enemy = AimsAtEnemy(action);
+            bool enemy = Picking == Shot.Enemy;
             if (!enemy) target = -1;
-            TeamsInfo.SetActive(false);
-            BetaTeamPanel.SetActive(enemy);
             if (enemy) RefreshTargets();
-            ConfirmAttackButton.gameObject.SetActive(true);
-            ConfirmAttackButton.interactable = !enemy || target >= 0;
+            ConfirmButton.interactable = !enemy || target >= 0;
+            // Alpha's energy bar blinks the cells the action will spend (all red outlines at 0 energy).
+            var def = battle.Units[battle.ActiveUnit].Def;
+            int cost = action == ActionType.NormalAttack ? 0
+                : battle.EnergyCost(action, action == ActionType.Skill1 ? def.Skill1 : def.Skill2);
+            AlphaEnergyBar.ShowCost(cost);
+        }
+
+        // Slot i shows the team's i-th icon; slots without a character get no sprite.
+        static void SetIcons(Image[] slots, IReadOnlyList<Sprite> icons)
+        {
+            for (int i = 0; i < slots.Length; i++)
+                slots[i].sprite = i < icons.Count ? icons[i] : null;
         }
 
         // Slot i = Beta's i-th unit. Slots past the team size hide; dead units can't be picked.
@@ -129,25 +163,30 @@ namespace Game.BattleScene
         void SelectTarget(int slot)
         {
             target = FirstBetaUnit() + slot;
-            ConfirmAttackButton.interactable = true;
+            ConfirmButton.interactable = true;
         }
 
         void Confirm()
         {
             var command = Command(pending.Value);
-            Chosen = AimsAtEnemy(pending.Value) ? new BattleCommand(command.Actor, command.Action, target) : command;
+            Chosen = Picking == Shot.Enemy ? new BattleCommand(command.Actor, command.Action, target) : command;
             SetSkillsInteractable(false);
-            CloseSelection();
+            // The shown panel (BetaTeam or AlphaTeam) stays while the action plays and the HP bars drain;
+            // the next turn swaps it under black (ShowPanels). Only the buttons lock.
+            pending = null;
+            target = -1;
+            foreach (var button in BetaTargets) button.interactable = false;
+            ConfirmButton.gameObject.SetActive(false);
+            AlphaEnergyBar.HideCost();
         }
 
-        // Back to the normal bar: 2TeamsInfo shown, BetaTeam and ConfirmAttackButton hidden.
+        // Nothing picked: AlphaTeam shown, BetaTeam and ConfirmButton hidden, whatever the camera looks at.
         void CloseSelection()
         {
             pending = null;
             target = -1;
-            TeamsInfo.SetActive(true);
-            BetaTeamPanel.SetActive(false);
-            ConfirmAttackButton.gameObject.SetActive(false);
+            AlphaEnergyBar.HideCost();
+            ShowPanels(Shot.Home);
         }
 
         // Alpha's units come first in Battle.Units, Beta's follow.
@@ -158,12 +197,19 @@ namespace Game.BattleScene
             return count;
         }
 
-        // A normal attack, or a skill whose target is not NoEnemy.
-        bool AimsAtEnemy(ActionType action)
+        /// <summary>Enemy: a normal attack, or a skill whose target is not NoEnemy. A NoEnemy skill is TeamBuff when one of
+        /// its effects lands on allies, SelfBuff otherwise.</summary>
+        public static Shot ShotOf(Battle battle, int actor, ActionType action)
         {
-            if (action == ActionType.NormalAttack) return true;
-            var def = battle.Units[battle.ActiveUnit].Def;
-            return (action == ActionType.Skill1 ? def.Skill1 : def.Skill2).Target != TargetKind.NoEnemy;
+            if (action == ActionType.NormalAttack) return Shot.Enemy;
+            var def = battle.Units[actor].Def;
+            var skill = action == ActionType.Skill1 ? def.Skill1 : def.Skill2;
+            if (skill.Target != TargetKind.NoEnemy) return Shot.Enemy;
+            foreach (var effect in skill.Effects)
+                if (effect.Target == EffectTarget.AllAllies || effect.Target == EffectTarget.LowestHpAlly
+                    || effect.Target == EffectTarget.HighestAtkAlly || effect.Target == EffectTarget.RandomAllies)
+                    return Shot.TeamBuff;
+            return Shot.SelfBuff;
         }
 
         // Default target (the living enemy with the least HP), used to check the action and for actions without a picked target.
@@ -186,7 +232,8 @@ namespace Game.BattleScene
                     TurnCount.text = e.Value.ToString();
                     return false;
                 case BattleEventType.EnergyChanged:
-                    (e.Side == Side.Player ? AlphaEnergyBar : BetaEnergyBar).SetEnergy((int)e.Value);
+                    if (e.Side == Side.Player) AlphaEnergyBar.SetEnergy((int)e.Value);
+                    else BetaEnergyBar.SetEnergy((int)e.Value);
                     return false;
                 case BattleEventType.Damaged:
                     SetHp(e.Target, e.TargetHp, e.Crit ? "-" + e.Value + "!" : "-" + e.Value, DamageColor);
@@ -201,16 +248,16 @@ namespace Game.BattleScene
                     SetHp(e.Target, e.TargetHp, "+" + e.Value, HealColor);
                     return true;
                 case BattleEventType.Missed:
-                    Bar(e.Target).Float("Trượt", GrayColor);
+                    Float(e.Target, "Trượt", GrayColor);
                     return true;
                 case BattleEventType.ShieldAbsorbed:
-                    Bar(e.Target).Float("Chắn " + e.Value, GrayColor);
+                    Float(e.Target, "Chắn " + e.Value, GrayColor);
                     return true;
                 case BattleEventType.EffectResisted:
-                    Bar(e.Target).Float("Kháng", GrayColor);
+                    Float(e.Target, "Kháng", GrayColor);
                     return true;
                 case BattleEventType.ActionSkipped:
-                    Bar(e.Unit).Float("Mất lượt", GrayColor);
+                    Float(e.Unit, "Mất lượt", GrayColor);
                     return true;
                 default:
                     return false;
@@ -220,20 +267,42 @@ namespace Game.BattleScene
         void SetHp(int unit, long value, string text, Color color)
         {
             hp[unit] = value;
-            RefreshBar(battle.Units[unit].Side);
-            Bar(unit).Float(text, color);
+            RefreshUnitBar(unit);
+            Float(unit, text, color);
         }
 
-        // Team bar = HP left of the whole team / max HP of the whole team.
-        void RefreshBar(Side side)
+        void RefreshUnitBar(int unit)
         {
-            long sum = 0, max = 0;
-            foreach (var unit in battle.Units)
-                if (unit.Side == side) { sum += hp[unit.Index]; max += unit.MaxHp; }
-            (side == Side.Player ? AlphaHpBar : BetaHpBar).SetHp(sum, max);
+            var bar = UnitBar(unit);
+            if (bar != null) bar.SetHp(hp[unit], battle.Units[unit].MaxHp);
         }
 
-        TeamHpBar Bar(int unit) => battle.Units[unit].Side == Side.Player ? AlphaHpBar : BetaHpBar;
+        // The floating text rises from the unit's own HpBar.
+        void Float(int unit, string text, Color color)
+        {
+            var bar = UnitBar(unit);
+            if (bar != null) bar.Float(text, color, FloatTemplate);
+        }
+
+        // Character bar: slot = position of the unit in its own team; null past the bars set up in the scene.
+        TeamHpBar UnitBar(int unit)
+        {
+            bool alpha = battle.Units[unit].Side == Side.Player;
+            var bars = alpha ? AlphaUnitBars : BetaUnitBars;
+            int slot = alpha ? unit : unit - FirstBetaUnit();
+            return slot < bars.Length ? bars[slot] : null;
+        }
+
+        /// <summary>True while an HP bar is still draining or a floating number is still flying.</summary>
+        public bool Busy
+        {
+            get
+            {
+                foreach (var bar in AlphaUnitBars) if (bar.Busy) return true;
+                foreach (var bar in BetaUnitBars) if (bar.Busy) return true;
+                return false;
+            }
+        }
 
         void SetSpeed(float speed)
         {
