@@ -18,13 +18,19 @@ namespace Game.BattleScene
         public string BotName = "BOT";
 
         readonly List<AsyncOperationHandle<Sprite>> handles = new List<AsyncOperationHandle<Sprite>>();
+        Sprite[] icons = new Sprite[0];
+
+        /// <summary>Icons (from IconWitch) in CharacterIds order; null until loaded.</summary>
+        public IReadOnlyList<Sprite> Icons => icons;
 
         void Start()
         {
             TeamName.text = BotName;
+            icons = new Sprite[CharacterIds.Length];
             for (var i = 0; i < Slots.Length && i < CharacterIds.Length; i++)
             {
                 var image = Slots[i];
+                var slot = i;
                 var id = CharacterIds[i];
                 var address = CharacterSelectList.IconAddress(id);
                 var handle = Addressables.LoadAssetAsync<Sprite>(address);
@@ -36,6 +42,7 @@ namespace Game.BattleScene
                         Debug.LogWarning($"Không nạp được icon {address} cho nhân vật {id}.", this);
                         return;
                     }
+                    icons[slot] = h.Result;
                     image.sprite = h.Result;
                     image.color = Color.white; // the empty slot is tinted; show the icon in its own colors
                 };
