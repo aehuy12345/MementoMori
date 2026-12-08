@@ -50,6 +50,7 @@ namespace Game.BattleScene
         static readonly Color SelfColor = new Color(1f, 0.6f, 0.15f);
         static readonly Color HealColor = new Color(0.35f, 0.9f, 0.4f);
         static readonly Color GrayColor = new Color(0.7f, 0.7f, 0.7f);
+        static readonly Color DeadColor = new Color(0.35f, 0.35f, 0.35f); // icon tint of a slot whose unit has 0 HP
         const float HighlightScale = 1.2f;   // enlarged slots (actor, picked target, units hit) grow to this size
         /// <summary>Time a slot takes to grow to HighlightScale (unscaled).</summary>
         public const float HighlightSeconds = 0.15f;
@@ -367,10 +368,15 @@ namespace Game.BattleScene
             Float(unit, text, color);
         }
 
+        // The slot's icon turns gray once the bar shows 0 HP, and gets its colors back when HP returns (new battle).
         void RefreshUnitBar(int unit)
         {
             var bar = UnitBar(unit);
             if (bar != null) bar.SetHp(hp[unit], battle.Units[unit].MaxHp);
+            bool alpha = battle.Units[unit].Side == Side.Player;
+            var icons = alpha ? AlphaIcons : BetaIcons;
+            int slot = alpha ? unit : unit - FirstBetaUnit();
+            if (slot < icons.Length) icons[slot].color = hp[unit] > 0 ? Color.white : DeadColor;
         }
 
         // The floating text rises from the unit's own HpBar.
