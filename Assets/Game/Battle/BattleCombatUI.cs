@@ -48,11 +48,18 @@ namespace Game.BattleScene
         static readonly Color SelfColor = new Color(1f, 0.6f, 0.15f);
         static readonly Color HealColor = new Color(0.35f, 0.9f, 0.4f);
         static readonly Color GrayColor = new Color(0.7f, 0.7f, 0.7f);
+        const float HighlightScale = 1.2f;   // enlarged slots (actor, picked target, units hit) grow to this size
+        /// <summary>Time a slot takes to grow to HighlightScale (unscaled).</summary>
+        public const float HighlightSeconds = 0.15f;
 
         Battle battle;
         long[] hp; // HP per unit as of the last event shown, so the bars follow the events and not the final state
         ActionType? pending; // action picked in SkillBar, waiting for ConfirmButton
         int target = -1;     // enemy unit index picked in BetaTeam
+        // Enlarged slots, by unit index, kept until the next turn starts: the acting unit, the target the player
+        // picked (kept through the action) and the Alpha units hit by Beta's action.
+        int actor = -1, picked = -1;
+        readonly HashSet<int> hits = new HashSet<int>();
 
         /// <summary>True while Auto is on: the AI picks Alpha's actions.</summary>
         public bool Auto { get; private set; }
@@ -101,18 +108,50 @@ namespace Game.BattleScene
             AlphaEnergyBar.SetEnergy(battle.Energy(Side.Player));
             BetaEnergyBar.SetEnergy(battle.Energy(Side.Enemy));
             SetSkillsInteractable(false);
+            actor = battle.ActiveUnit;
+            picked = -1;
+            hits.Clear();
+            foreach (var bar in AlphaUnitBars) bar.transform.parent.localScale = Vector3.one;
+            foreach (var bar in BetaUnitBars) bar.transform.parent.localScale = Vector3.one;
             CloseSelection();
         }
 
-        /// <summary>Called under black when Alpha's camera changes shot. BetaTeam shows while an enemy action waits for
-        /// its target and the camera looks at BetaPoint, AlphaTeam otherwise; ConfirmButton shows while the picked action waits at its shot.</summary>
+        /// <summary>Called under black when Alpha's camera changes shot, and when the acting team changes. BetaTeam shows while
+        /// an enemy action waits for its target and the camera looks at BetaPoint, AlphaTeam otherwise; on Beta's turn both show.
+        /// ConfirmButton shows while the picked action waits at its shot.</summary>
         public void ShowPanels(Shot camera)
         {
             var picking = Picking;
             bool enemy = picking == Shot.Enemy && camera == Shot.Enemy;
-            BetaTeam.SetActive(enemy);
+            // The turn's actor, not battle.ActiveUnit: Submit already moves that to the next unit (-1 once the battle ends).
+            bool betaTurn = actor >= 0 && battle.Units[actor].Side == Side.Enemy;
+            if (betaTurn) RefreshTargets();
+            BetaTeam.SetActive(enemy || betaTurn);
             AlphaTeam.SetActive(!enemy);
             ConfirmButton.gameObject.SetActive(picking.HasValue && picking == camera);
+        }
+
+        /// <summary>A unit's turn starts: its slot grows, the slots enlarged during the last turn shrink back.
+        /// Call before the camera switches team, so ShowPanels under that black already knows whose turn it is.</summary>
+        public void StartTurn(int unit)
+        {
+            actor = unit;
+            picked = -1;
+            hits.Clear();
+        }
+
+        /// <summary>Beta's action was submitted: the Alpha units it hits (events from index `from`) grow before the HP drops.
+        /// Returns true when at least one grew.</summary>
+        public bool MarkHits(int from)
+        {
+            for (int i = from; i < battle.Events.Count; i++)
+            {
+                var e = battle.Events[i];
+                bool hit = e.Type == BattleEventType.Damaged || e.Type == BattleEventType.Missed
+                    || e.Type == BattleEventType.ShieldAbsorbed || e.Type == BattleEventType.EffectResisted;
+                if (hit && battle.Units[e.Target].Side == Side.Player) hits.Add(e.Target);
+            }
+            return hits.Count > 0;
         }
 
         /// <summary>Alpha's turn with Auto off: unlocks the actions the active unit can use and waits for a press (see Chosen).</summary>
@@ -130,7 +169,7 @@ namespace Game.BattleScene
         {
             pending = action;
             bool enemy = Picking == Shot.Enemy;
-            if (!enemy) target = -1;
+            if (!enemy) target = picked = -1;
             if (enemy) RefreshTargets();
             ConfirmButton.interactable = !enemy || target >= 0;
             // Alpha's energy bar blinks the cells the action will spend (all red outlines at 0 energy).
@@ -160,10 +199,27 @@ namespace Game.BattleScene
             }
         }
 
+        // Only while an enemy action waits for its target (BetaTeam also shows on Beta's turn, where a press does nothing).
         void SelectTarget(int slot)
         {
-            target = FirstBetaUnit() + slot;
+            if (Picking != Shot.Enemy) return;
+            target = picked = FirstBetaUnit() + slot;
             ConfirmButton.interactable = true;
+        }
+
+        // Enlarged slots (witchCombatInfo, parent of the unit's HpBar) grow smoothly to HighlightScale, the others shrink back to 1.
+        void Update()
+        {
+            if (battle == null) return;
+            float step = (HighlightScale - 1) / HighlightSeconds * Time.unscaledDeltaTime;
+            foreach (var unit in battle.Units)
+            {
+                var bar = UnitBar(unit.Index);
+                if (bar == null) continue;
+                var slot = bar.transform.parent;
+                bool big = unit.Index == actor || unit.Index == picked || hits.Contains(unit.Index);
+                slot.localScale = Vector3.one * Mathf.MoveTowards(slot.localScale.x, big ? HighlightScale : 1, step);
+            }
         }
 
         void Confirm()
@@ -184,7 +240,7 @@ namespace Game.BattleScene
         void CloseSelection()
         {
             pending = null;
-            target = -1;
+            target = picked = -1;
             AlphaEnergyBar.HideCost();
             ShowPanels(Shot.Home);
         }

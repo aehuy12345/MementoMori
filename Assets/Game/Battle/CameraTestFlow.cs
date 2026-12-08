@@ -261,6 +261,7 @@ namespace Game.BattleScene
             while (battle.Result == BattleResult.None)
             {
                 var next = IsAlpha(battle, battle.ActiveUnit) ? alpha : beta;
+                CombatUI.StartTurn(battle.ActiveUnit);
                 if (next != current) yield return SwitchTo(next, current, battle);
                 current = next;
                 if (!current.Arrived)
@@ -297,6 +298,9 @@ namespace Game.BattleScene
                 if (error != CommandError.None)
                     throw new System.InvalidOperationException($"Lệnh combat sai: {error}");
                 if (current == alpha && shot != alpha.Shot) yield return Blink(alpha, shot);
+                // Beta's action: the Alpha slots it hits grow first, then the HP drops.
+                if (current == beta && CombatUI.MarkHits(shown))
+                    yield return new WaitForSecondsRealtime(BattleCombatUI.HighlightSeconds);
                 yield return ShowEvents(battle, shown);
                 shown = battle.Events.Count;
                 // Next turn only once the damage is done: ActionSeconds passed, floating numbers gone and HP bars drained.
